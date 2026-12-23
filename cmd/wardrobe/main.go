@@ -70,10 +70,20 @@ func serve(cfg config.Config, log *slog.Logger) error {
 	}
 	defer st.Close()
 
+	metrics := obs.NewMetrics(version, commit)
+	rec, err := obs.NewRecorder(st, cfg.SentryDSN, version, metrics)
+	if err != nil { // a wrong DSN must not keep the wardrobe shut
+		log.Error("errors stay local", "err", err.Error())
+		if rec, err = obs.NewRecorder(st, "", version, metrics); err != nil {
+			return err
+		}
+	}
+	defer rec.Flush(3 * time.Second)
+
 	srv := &http.Server{
 		Addr: cfg.Addr,
 		Handler: httpapi.New(httpapi.Deps{
-			Store: st, Cfg: cfg, Metrics: obs.NewMetrics(version, commit), Log: log,
+			Store: st, Cfg: cfg, Metrics: metrics, Errors: rec, Log: log,
 			Now: time.Now, Version: version, Web: web.FS(),
 		}),
 		ReadHeaderTimeout: 5 * time.Second,

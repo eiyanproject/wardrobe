@@ -13,12 +13,29 @@ import (
 
 type ctxKey int
 
-const requestIDKey ctxKey = 0
+const requestKey ctxKey = 0
+
+// request travels in the context. The router fills in r.Pattern later, so the
+// route is read from r when it is needed.
+type request struct {
+	id string
+	r  *http.Request
+}
 
 // RequestID is the id shown to the person, in the log and in GlitchTip.
 func RequestID(ctx context.Context) string {
-	id, _ := ctx.Value(requestIDKey).(string)
-	return id
+	if q, ok := ctx.Value(requestKey).(*request); ok {
+		return q.id
+	}
+	return ""
+}
+
+// RouteOf is the route template of the request ctx belongs to, or "".
+func RouteOf(ctx context.Context) string {
+	if q, ok := ctx.Value(requestKey).(*request); ok {
+		return Route(q.r)
+	}
+	return ""
 }
 
 // Route is the template a request matched, never the path itself: every new
@@ -71,7 +88,9 @@ func Observe(next http.Handler, m *Metrics, log *slog.Logger, onPanic func(w htt
 		_, _ = rand.Read(b[:])
 		id := hex.EncodeToString(b[:])
 		w.Header().Set("X-Request-ID", id)
-		r = r.WithContext(context.WithValue(r.Context(), requestIDKey, id))
+		q := &request{id: id}
+		r = r.WithContext(context.WithValue(r.Context(), requestKey, q))
+		q.r = r
 		sw := &statusWriter{ResponseWriter: w}
 
 		func() {

@@ -27,10 +27,15 @@ func testDeps(t *testing.T) Deps {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
+	m := obs.NewMetrics("test", "abc")
+	rec, err := obs.NewRecorder(st, "", "test", m)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return Deps{
-		Store: st, Version: "test",
+		Store: st, Version: "test", Errors: rec,
 		Cfg:     config.Config{DataDir: dir, Location: time.UTC},
-		Metrics: obs.NewMetrics("test", "abc"),
+		Metrics: m,
 		Log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Now:     func() time.Time { return time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC) },
 		Web: fstest.MapFS{

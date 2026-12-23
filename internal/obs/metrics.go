@@ -13,6 +13,7 @@ type Metrics struct {
 	Requests *prometheus.CounterVec   // route, method, status
 	Duration *prometheus.HistogramVec // route
 	Errors   *prometheus.CounterVec   // kind
+	PageLoad *prometheus.HistogramVec // page
 }
 
 func NewMetrics(version, commit string) *Metrics {
@@ -28,12 +29,16 @@ func NewMetrics(version, commit string) *Metrics {
 		Errors: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "wardrobe_errors_total", Help: "Errors by kind.",
 		}, []string{"kind"}),
+		PageLoad: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name: "wardrobe_page_load_seconds", Help: "Time until a screen is shown, measured in the browser.",
+			Buckets: []float64{.1, .2, .3, .5, 1, 2, 3, 5, 10},
+		}, []string{"page"}),
 	}
 	info := prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "wardrobe_build_info", Help: "The version that is running.",
 	}, []string{"version", "commit"})
 	info.WithLabelValues(version, commit).Set(1)
-	m.Registry.MustRegister(m.Requests, m.Duration, m.Errors, info,
+	m.Registry.MustRegister(m.Requests, m.Duration, m.Errors, m.PageLoad, info,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }

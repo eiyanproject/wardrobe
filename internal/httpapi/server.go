@@ -22,6 +22,7 @@ type Deps struct {
 	Store   *store.Store
 	Cfg     config.Config
 	Metrics *obs.Metrics
+	Errors  *obs.Recorder
 	Log     *slog.Logger
 	Now     func() time.Time
 	Version string
@@ -30,16 +31,20 @@ type Deps struct {
 
 type server struct {
 	Deps
-	mux *http.ServeMux
+	mux            *http.ServeMux
+	started        time.Time
+	telemetryLimit window
 }
 
 func New(d Deps) http.Handler { return newServer(d).handler() }
 
 func newServer(d Deps) *server {
-	s := &server{Deps: d, mux: http.NewServeMux()}
+	s := &server{Deps: d, mux: http.NewServeMux(), started: time.Now()}
 	s.mux.HandleFunc("GET /healthz", s.healthz)
 	s.mux.HandleFunc("GET /readyz", s.readyz)
 	s.mux.Handle("GET /metrics", d.Metrics.Handler())
+	s.mux.HandleFunc("POST /api/v1/telemetry", s.telemetry)
+	s.debugRoutes()
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, http.StatusNotFound, "not_found", "There is nothing at this address.")
 	})
@@ -49,7 +54,7 @@ func newServer(d Deps) *server {
 
 func (s *server) handler() http.Handler {
 	return obs.Observe(s.mux, s.Metrics, s.Log, func(w http.ResponseWriter, r *http.Request, p any, started bool) {
-		s.Log.Error("panic", "panic", fmt.Sprint(p), "request_id", obs.RequestID(r.Context()))
+		s.Errors.Capture(r.Context(), "panic", fmt.Errorf("panic: %v", p))
 		if !started {
 			s.writeError(w, r, http.StatusInternalServerError, "internal", "Something went wrong. Try again.")
 		}
@@ -74,6 +79,12 @@ type apiError struct {
 // writeError answers with plain words; the cause goes to the log, never here.
 func (s *server) writeError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
 	s.writeJSON(w, status, map[string]apiError{"error": {Code: code, Message: message, RequestID: obs.RequestID(r.Context())}})
+}
+
+// fail is for errors that are ours: record the cause, tell the person little.
+func (s *server) fail(w http.ResponseWriter, r *http.Request, kind string, err error) {
+	s.Errors.Capture(r.Context(), kind, err)
+	s.writeError(w, r, http.StatusInternalServerError, "internal", "Something went wrong. Try again.")
 }
 
 func (s *server) healthz(w http.ResponseWriter, _ *http.Request) {
