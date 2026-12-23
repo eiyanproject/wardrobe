@@ -3,6 +3,7 @@ package obs
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"runtime/debug"
 	"slices"
 	"time"
@@ -25,17 +26,18 @@ type Report struct{ Message, Stack, Route string }
 
 func (r Report) Error() string { return r.Message }
 
-// Recorder keeps an error in the database, counts it and sends it to
+// Recorder keeps an error in the database, logs it, counts it and sends it to
 // GlitchTip. It never fails or slows the request that had the error.
 type Recorder struct {
 	store   ErrorStore
 	client  *sentry.Client // nil: no DSN
 	version string
 	metrics *Metrics
+	log     *slog.Logger
 }
 
-func NewRecorder(st ErrorStore, dsn, version string, m *Metrics) (*Recorder, error) {
-	r := &Recorder{store: st, version: version, metrics: m}
+func NewRecorder(st ErrorStore, dsn, version string, m *Metrics, log *slog.Logger) (*Recorder, error) {
+	r := &Recorder{store: st, version: version, metrics: m, log: log}
 	if dsn == "" {
 		return r, nil
 	}
@@ -69,7 +71,17 @@ func (r *Recorder) Capture(ctx context.Context, kind string, err error) {
 	// The request may already be cancelled; the error is kept all the same.
 	keep, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
-	_ = r.store.AddError(keep, row) // nowhere left to report this one
+	notKept := r.store.AddError(keep, row)
+
+	// The log is what is left when the database itself is the problem.
+	message := row.Message
+	if kind == "browser" {
+		message = "see /api/v1/debug/errors" // a page's own text may name clothes
+	}
+	r.log.Error("error", "kind", kind, "route", row.Route, "request_id", row.RequestID, "err", message)
+	if notKept != nil {
+		r.log.Error("error not kept", "request_id", row.RequestID, "err", notKept.Error())
+	}
 
 	if r.client == nil {
 		return

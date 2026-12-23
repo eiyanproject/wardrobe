@@ -72,10 +72,10 @@ func serve(cfg config.Config, log *slog.Logger) error {
 	defer st.Close()
 
 	metrics := obs.NewMetrics(version, commit)
-	rec, err := obs.NewRecorder(st, cfg.SentryDSN, version, metrics)
+	rec, err := obs.NewRecorder(st, cfg.SentryDSN, version, metrics, log)
 	if err != nil { // a wrong DSN must not keep the wardrobe shut
 		log.Error("errors stay local", "err", err.Error())
-		if rec, err = obs.NewRecorder(st, "", version, metrics); err != nil {
+		if rec, err = obs.NewRecorder(st, "", version, metrics, log); err != nil {
 			return err
 		}
 	}
@@ -98,7 +98,7 @@ func serve(cfg config.Config, log *slog.Logger) error {
 	go deps.CleanDaily(ctx)
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()
-	log.Info("started", "addr", cfg.Addr, "version", version)
+	log.Info("started", "addr", cfg.Addr, "version", version, "glitchtip", cfg.SentryDSN != "")
 
 	select {
 	case err := <-failed:

@@ -49,6 +49,13 @@ func TestWriteAheadLogAndForeignKeysAreOn(t *testing.T) {
 	}
 }
 
+func TestEveryCommitReachesTheDisk(t *testing.T) {
+	var level int
+	if err := open(t).db.QueryRow(`PRAGMA synchronous`).Scan(&level); err != nil || level != 2 {
+		t.Fatalf("synchronous=%d, want 2 (FULL), err=%v", level, err)
+	}
+}
+
 func TestPingFailsWhenClosed(t *testing.T) {
 	s := open(t)
 	if err := s.Ping(context.Background()); err != nil {

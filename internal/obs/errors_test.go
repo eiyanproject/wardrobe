@@ -33,11 +33,34 @@ func (m *memStore) AddError(_ context.Context, r store.ErrorRow) error {
 func recorder(t *testing.T, dsn string) (*Recorder, *memStore, *Metrics) {
 	t.Helper()
 	st, m := &memStore{}, NewMetrics("v9", "c")
-	r, err := NewRecorder(st, dsn, "v9", m)
+	r, err := NewRecorder(st, dsn, "v9", m, NewLogger(io.Discard))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return r, st, m
+}
+
+type fullDisk struct{}
+
+func (fullDisk) AddError(context.Context, store.ErrorRow) error { return errors.New("disk is full") }
+
+func TestTheCauseIsInTheLog(t *testing.T) {
+	var out bytes.Buffer
+	rec, err := NewRecorder(fullDisk{}, "", "v", NewMetrics("v", "c"), NewLogger(&out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.Capture(context.Background(), "database", errors.New("table is locked"))
+	rec.Capture(context.Background(), "browser", Report{Message: "Red beanie is undefined", Route: "/items/:id"})
+	log := out.String()
+	for _, want := range []string{"table is locked", `"kind":"database"`, "disk is full", `"kind":"browser"`, "/items/:id"} {
+		if !strings.Contains(log, want) {
+			t.Errorf("log lacks %s:\n%s", want, log)
+		}
+	}
+	if strings.Contains(log, "beanie") { // a page's own text may name clothes
+		t.Errorf("log has the browser's text:\n%s", log)
+	}
 }
 
 func TestRecorderSendsToSentry(t *testing.T) {
@@ -109,7 +132,7 @@ func TestEmptyDSNStoresOnly(t *testing.T) {
 }
 
 func TestBadDSNIsAnError(t *testing.T) {
-	if _, err := NewRecorder(&memStore{}, "not a dsn", "v", NewMetrics("v", "c")); err == nil {
+	if _, err := NewRecorder(&memStore{}, "not a dsn", "v", NewMetrics("v", "c"), NewLogger(io.Discard)); err == nil {
 		t.Fatal("want an error")
 	}
 }

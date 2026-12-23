@@ -152,3 +152,60 @@ test('an item that is gone says so', async ({ page }) => {
   await page.goto('/items/99999')
   await expect(page.getByRole('alert')).toContainText('That item is not here any more.')
 })
+
+/** Saves a new item whose photo is held until let() is called. */
+async function saveWithSlowPhoto(page: import('@playwright/test').Page, end: 'continue' | 'abort') {
+  let let_ = () => {}
+  const held = new Promise<void>((ok) => (let_ = ok))
+  let sent = 0
+  await page.route('**/photos?kind=garment', async (r) => {
+    sent++
+    await held
+    await (end === 'abort' ? r.abort() : r.continue())
+  })
+  await page.goto('/wardrobe')
+  await page.getByRole('navigation').getByRole('link', { name: 'Add clothes' }).click()
+  await page.getByLabel('Photo').setInputFiles(photo)
+  await expect(page.getByAltText('The photo you chose')).toBeVisible()
+  await page.getByText('Coat', { exact: true }).click()
+  await page.getByText('Navy', { exact: true }).click()
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect.poll(() => sent).toBe(1)
+  return { finish: () => let_(), sent: () => sent }
+}
+
+for (const end of ['continue', 'abort'] as const) {
+  test(`a save that ends (${end}) after you left does not disturb the next form`, async ({ page }) => {
+    const upload = await saveWithSlowPhoto(page, end)
+    const nav = page.getByRole('navigation')
+    await nav.getByRole('link', { name: 'Wardrobe' }).click()
+    await nav.getByRole('link', { name: 'Add clothes' }).click()
+    await expect(page.getByRole('heading', { name: 'Add clothes' })).toBeVisible()
+    await page.getByLabel('Name').fill('Half typed')
+    upload.finish()
+    const say = end === 'abort' ? 'Saved Navy coat, but its photo did not upload' : 'Added Navy coat'
+    await expect(page.getByRole('status').filter({ hasText: say })).toBeVisible()
+    await expect(page).toHaveURL(/\/items\/new$/)
+    await expect(page.getByLabel('Name')).toHaveValue('Half typed')
+  })
+}
+
+test('a photo chosen while another is being sent is sent too', async ({ page, request }) => {
+  const upload = await saveWithSlowPhoto(page, 'continue')
+  const before = await page.getByAltText('The photo you chose').getAttribute('src')
+  await page.getByLabel('Photo').setInputFiles({ name: 'b.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(await tinyJPEG(page), 'base64') })
+  await expect(page.getByAltText('The photo you chose')).not.toHaveAttribute('src', before ?? '')
+  upload.finish()
+  await expect(cards(page)).toHaveCount(1)
+  expect(upload.sent()).toBe(2)
+  const { items } = await (await request.get('/api/v1/items')).json()
+  const size = await page.evaluate(async (id) => (await createImageBitmap(await (await fetch(`/api/v1/photos/${id}`)).blob())).width, items[0].photo_id)
+  expect(size).toBe(40)
+})
+
+const tinyJPEG = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => {
+    const c = document.createElement('canvas')
+    c.width = c.height = 40
+    return c.toDataURL('image/jpeg').split(',')[1] ?? ''
+  })

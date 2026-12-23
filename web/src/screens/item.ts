@@ -32,7 +32,7 @@ function choices(name: string, title: string, kind: 'radio' | 'checkbox', list: 
   return { node, inputs, problem }
 }
 
-function edit(l: Lists, start: Item | null): Node {
+function edit(l: Lists, start: Item | null, signal: AbortSignal): Node {
   let item = start
   let photo: Promise<Blob> | null = null // chosen but not yet sent
   let saving = false
@@ -161,6 +161,12 @@ function edit(l: Lists, start: Item | null): Node {
     }
   }
 
+  /** Says it worked, and goes back unless the person already left. */
+  function done(say: string) {
+    toast(say)
+    if (!signal.aborted) back('/wardrobe')
+  }
+
   /** Runs one change at a time, however often its button is tapped. */
   async function once(work: () => Promise<void>) {
     if (saving) return
@@ -171,7 +177,8 @@ function edit(l: Lists, start: Item | null): Node {
       await work()
     } catch (e) {
       if (!(e instanceof ApiError)) throw e
-      if (Object.keys(e.fields).length > 0) showProblems(e.fields)
+      if (signal.aborted) toast(`Not saved. ${e.message}`)
+      else if (Object.keys(e.fields).length > 0) showProblems(e.fields)
       else problem.replaceChildren(el('p', {}, e.message))
     } finally {
       saving = false
@@ -183,11 +190,17 @@ function edit(l: Lists, start: Item | null): Node {
     once(async () => {
       const added = item === null
       item = item ? await updateItem(item.id, read()) : await addItem(read())
-      if (photo) {
+      while (photo) {
+        const sending = photo
         try {
-          await sendPhoto(item.id, await photo)
+          await sendPhoto(item.id, await sending)
+          if (photo === sending) photo = null // else another was chosen meanwhile
         } catch (e) {
           if (!(e instanceof ApiError)) throw e
+          if (signal.aborted) {
+            toast(`Saved ${item.name}, but its photo did not upload`)
+            return
+          }
           // The item exists now: from here on this page edits it.
           history.replaceState(history.state, '', `/items/${item.id}`)
           heading.textContent = item.name
@@ -198,16 +211,14 @@ function edit(l: Lists, start: Item | null): Node {
           return
         }
       }
-      toast(added ? `Added ${item.name}` : `Saved ${item.name}`)
-      back('/wardrobe')
+      done(added ? `Added ${item.name}` : `Saved ${item.name}`)
     })
 
   const change = (input: ItemInput, say: string) =>
     once(async () => {
       if (!item) return
       await updateItem(item.id, input)
-      toast(`${say} ${item.name}`)
-      back('/wardrobe')
+      done(`${say} ${item.name}`)
     })
 
   const remove = async () => {
@@ -215,8 +226,7 @@ function edit(l: Lists, start: Item | null): Node {
     await once(async () => {
       if (!item) return
       await deleteItem(item.id)
-      toast(`Deleted ${item.name}`)
-      back('/wardrobe')
+      done(`Deleted ${item.name}`)
     })
   }
 
@@ -259,9 +269,9 @@ function edit(l: Lists, start: Item | null): Node {
   )
 }
 
-export const newItem: Screen = async () => edit(await lists(), null)
+export const newItem: Screen = async (_params, signal) => edit(await lists(), null, signal)
 
 export const oneItem: Screen = async ({ id }, signal) => {
   const [l, item] = await Promise.all([lists(), getItem(Number(id), signal)])
-  return edit(l, item)
+  return edit(l, item, signal)
 }

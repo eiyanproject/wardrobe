@@ -3,6 +3,8 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/eiyanproject/wardrobe/internal/photo"
@@ -25,8 +27,24 @@ func Cleanup(ctx context.Context, st *store.Store, files photo.Files, now time.T
 	for _, f := range known {
 		keep[f], keep[thumbName(f)] = true, true
 	}
+	var loose []string
+	pictures := 0
 	for _, f := range old {
 		if keep[f] {
+			continue
+		}
+		if !strings.HasPrefix(f, ".part-") {
+			pictures++
+		}
+		loose = append(loose, f)
+	}
+	// More strangers than known photos: this is the wrong database, not rubbish.
+	tooMany := pictures > len(keep)
+	if tooMany {
+		err = fmt.Errorf("%d photo files are not in the database, which knows %d; none were removed", pictures, len(keep))
+	}
+	for _, f := range loose {
+		if tooMany && !strings.HasPrefix(f, ".part-") {
 			continue
 		}
 		if e := files.Remove(f); e != nil {

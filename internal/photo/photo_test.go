@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 )
 
@@ -262,6 +263,10 @@ func TestRefusesWhatWillNotFitInMemory(t *testing.T) {
 		"41 megapixels":            resized(t, 8200, 5000, 0xC0),
 		"40 megapixel png":         hugePNG(7300, 5475),
 		"24 megapixel progressive": resized(t, 6000, 4000, 0xC2),
+		"26 megapixel RGB jpeg":    components(resized(t, 6000, 4400, 0xC0), 'R', 0x11, 'G', 0x11, 'B', 0x11),
+		"26 megapixel Adobe RGB":   adobeRGB(components(resized(t, 6000, 4400, 0xC0), 1, 0x11, 2, 0x11, 3, 0x11)),
+		"40 megapixel odd colour":  components(resized(t, 7300, 5475, 0xC0), 1, 0x22, 2, 0x21, 3, 0x11),
+		"19 megapixel interlaced":  interlaced(hugePNG(5000, 3920)),
 	} {
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
@@ -277,6 +282,27 @@ func TestRefusesWhatWillNotFitInMemory(t *testing.T) {
 	if _, err := inspect(resized(t, 7300, 5475, 0xC0)); err != nil {
 		t.Errorf("40 megapixel phone photo: %v", err)
 	}
+}
+
+// components sets the id and sampling of the three parts of a JPEG.
+func components(b []byte, idAndSampling ...byte) []byte {
+	i := bytes.Index(b, []byte{0xFF, 0xC0}) + 10
+	for c := range 3 {
+		b[i+3*c], b[i+3*c+1] = idAndSampling[2*c], idAndSampling[2*c+1]
+	}
+	return b
+}
+
+// adobeRGB adds the mark that says the colours are not converted.
+func adobeRGB(b []byte) []byte {
+	mark := append([]byte{0xFF, 0xEE, 0, 14}, "Adobe\x00\x64\x00\x00\x00\x00\x00"...)
+	return slices.Concat(b[:2], mark, b[2:])
+}
+
+func interlaced(p []byte) []byte {
+	p[28] = 1
+	binary.BigEndian.PutUint32(p[29:], crc(p[12:29]))
+	return p
 }
 
 func files(t *testing.T, used float64) Files {

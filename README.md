@@ -8,4 +8,4 @@ scripts/check.sh                 # every check, in Docker
 docker compose -f deploy/compose.yaml -f deploy/compose.dev.yaml up --build -d   # http://localhost:8080
 ```
 
-Settings: [.env.example](.env.example). There is no login: keep it on the LAN.
+Settings: copy [deploy/.env.example](deploy/.env.example) to `deploy/.env`, where Compose looks for it. There is no login: keep it on the LAN.

@@ -1,3 +1,4 @@
+# Settings come from .env in this folder; see .env.example.
 name: wardrobe
 services:
   app:

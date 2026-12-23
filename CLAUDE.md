@@ -11,4 +11,4 @@ Design, sizing, roadmap and build plan live in the vault, not here:
   log item names or notes.
 - Limits are measured, not round numbers: photo 500 KB, thumbnail 40 KB, app
   128 MB of memory. Re-measure before raising one.
-- No secret values in git; `.env.example` has the names.
+- No secret values in git; `deploy/.env.example` has the names.

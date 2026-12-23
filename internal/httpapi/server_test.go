@@ -29,7 +29,7 @@ func testDeps(t *testing.T) Deps {
 	}
 	t.Cleanup(func() { st.Close() })
 	m := obs.NewMetrics("test", "abc")
-	rec, err := obs.NewRecorder(st, "", "test", m)
+	rec, err := obs.NewRecorder(st, "", "test", m, obs.NewLogger(io.Discard))
 	if err != nil {
 		t.Fatal(err)
 	}

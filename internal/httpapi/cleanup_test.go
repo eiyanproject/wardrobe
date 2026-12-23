@@ -41,6 +41,32 @@ func TestCleanup(t *testing.T) {
 	}
 }
 
+// An empty or older database next to a full photo folder is a mistake, not
+// a reason to delete the photos.
+func TestCleanupKeepsPhotosTheDatabaseForgot(t *testing.T) {
+	d := testDeps(t)
+	if err := os.MkdirAll(d.Files.Dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-2 * time.Hour)
+	for _, n := range []string{"a.jpg", "a_t.jpg", "b.jpg", "b_t.jpg", ".part-1"} {
+		p := filepath.Join(d.Files.Dir, n)
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	removed, err := Cleanup(context.Background(), d.Store, d.Files, time.Now())
+	if err == nil || removed != 1 {
+		t.Fatalf("removed %d, %v", removed, err)
+	}
+	if got := names(t, d); len(got) != 4 {
+		t.Fatalf("left %v", got)
+	}
+}
+
 func TestCleanupReportsOnlySuccess(t *testing.T) {
 	d := testDeps(t)
 	h := New(d)

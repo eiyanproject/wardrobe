@@ -64,6 +64,9 @@ func inspect(b []byte) (info, error) {
 		if len(b) > 24 && b[24] == 16 {
 			perPixel = 8
 		}
+		if len(b) > 28 && b[28] == 1 { // interlaced: each pass is opened by itself
+			perPixel *= 1.5
+		}
 	case len(b) >= 16 && string(b[:4]) == "RIFF" && string(b[8:12]) == "WEBP":
 		c, err := webp.DecodeConfig(bytes.NewReader(b))
 		if err != nil {
@@ -87,51 +90,68 @@ func inspect(b []byte) (info, error) {
 }
 
 // jpegHeader finds which way up the picture is, and how many bytes a pixel
-// takes once open. A progressive JPEG keeps every coefficient (4 bytes each)
-// until the end, five times what a plain one needs.
+// takes once open. Colours stored as RGB are copied once more. A progressive
+// JPEG keeps every coefficient (4 bytes each) until the end, five times what a
+// plain one needs.
 func jpegHeader(b []byte) (orientation int, perPixel float64) {
-	orientation, perPixel = 1, 15
-	for i := 2; i+4 <= len(b); {
-		if b[i] != 0xFF {
-			return
-		}
+	orientation = 1
+	var frame []byte // the parts: id, sampling and table of each
+	var progressive, jfif, adobe bool
+	var transform byte
+scan:
+	for i := 2; i+4 <= len(b) && b[i] == 0xFF; {
 		m := b[i+1]
 		if m == 0xFF { // padding
 			i++
 			continue
 		}
 		if m == 0xDA || m == 0xD9 {
-			return
+			break
 		}
 		n := int(binary.BigEndian.Uint16(b[i+2:]))
 		if n < 2 || i+2+n > len(b) {
-			return
+			break
 		}
 		seg := b[i+4 : i+2+n]
-		switch {
-		case m == 0xE1:
+		switch m {
+		case 0xE0:
+			jfif = jfif || bytes.HasPrefix(seg, []byte("JFIF\x00"))
+		case 0xE1:
 			if o := exifOrientation(seg); o != 0 {
 				orientation = o
 			}
-		case (m == 0xC0 || m == 0xC1 || m == 0xC2) && len(seg) >= 8:
-			parts := int(seg[5])
-			switch {
-			case parts == 1:
-				perPixel = 1
-			case parts == 3 && seg[7] == 0x22: // colour at half size
-				perPixel = 1.5
-			case parts == 3:
-				perPixel = 3
-			default:
-				perPixel = 8
+		case 0xEE:
+			if len(seg) >= 12 && bytes.HasPrefix(seg, []byte("Adobe")) {
+				adobe, transform = true, seg[11]
 			}
-			if m == 0xC2 {
-				perPixel *= 5
+		case 0xC0, 0xC1, 0xC2:
+			if len(seg) < 6 {
+				break scan
 			}
+			frame, progressive = seg[6:], m == 0xC2
 		}
 		i += 2 + n
 	}
-	return
+	switch {
+	case len(frame) == 3:
+		perPixel = 1
+	case len(frame) == 9:
+		rgb := !jfif && (adobe && transform == 0 || frame[0] == 'R' && frame[3] == 'G' && frame[6] == 'B')
+		switch {
+		case rgb:
+			perPixel = 7
+		case frame[1] == 0x22 && frame[4] == 0x11 && frame[7] == 0x11: // colour at half size
+			perPixel = 1.5
+		default:
+			perPixel = 3
+		}
+	default:
+		perPixel = 8
+	}
+	if progressive || frame == nil {
+		perPixel *= 5
+	}
+	return orientation, perPixel
 }
 
 // exifOrientation reads tag 0x0112 from an EXIF block, or gives 0.

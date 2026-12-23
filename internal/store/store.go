@@ -23,7 +23,9 @@ type Store struct{ db *sql.DB }
 func Open(path string) (*Store, error) {
 	// _txlock=immediate: a write transaction waits for its turn at BEGIN, where
 	// busy_timeout applies, instead of failing half-way.
-	db, err := sql.Open("sqlite", "file:"+path+"?_txlock=immediate&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
+	// synchronous=FULL: a power cut must not bring back a row whose old photo
+	// file is already deleted.
+	db, err := sql.Open("sqlite", "file:"+path+"?_txlock=immediate&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
 	if err != nil {
 		return nil, err
 	}
