@@ -5,6 +5,7 @@
 #   scripts/check.sh go [ARGS]  format, vet, lint, tests; with ARGS only `go ARGS`
 #   scripts/check.sh web [ARGS] lint, types, build, unit tests; with ARGS only `npm ARGS`
 #   scripts/check.sh e2e [ARGS] Playwright against the real binary
+#   scripts/check.sh scan       security scan and known vulnerabilities
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1   # Git Bash must not rewrite container paths
@@ -72,10 +73,19 @@ check_e2e() {  # needs the pages built by check_web
   return "$ok"
 }
 
+check_scan() {  # side by side: neither needs the other
+  docker run --rm -v "$src:/src" -w /src semgrep/semgrep:latest semgrep scan --config p/default --metrics=off --error --quiet . & local sem=$! ok=0
+  go_run go run golang.org/x/vuln/cmd/govulncheck@latest ./... || ok=1
+  wait "$sem" || ok=1
+  [[ $ok = 0 ]] && echo "scan: nothing found"
+  return "$ok"
+}
+
 case "${1:-all}" in
   go) shift; check_go "$@" ;;
   web) shift; check_web "$@" ;;
   e2e) shift; check_e2e "$@" ;;
-  all) check_go; check_web; check_e2e ;;
+  scan) check_scan ;;
+  all) check_go; check_web; check_e2e; check_scan ;;
   *) echo "unknown check: $1" >&2; exit 2 ;;
 esac

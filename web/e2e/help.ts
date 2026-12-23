@@ -14,6 +14,8 @@ export const test = base.extend<{ clean: void }>({
         const { items } = await (await request.get(`/api/v1/items${q}`)).json()
         for (const i of items) await request.delete(`/api/v1/items/${i.id}`)
       }
+      // Page timings stay here: a whole run would use up the server's limit of reports a minute.
+      await page.route('**/api/v1/telemetry', (r) => r.fulfill({ status: 204 }))
       const errors: string[] = []
       page.on('pageerror', (e) => errors.push(String(e)))
       page.on('console', (m) => {
