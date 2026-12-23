@@ -61,9 +61,17 @@ func (s *Store) UpdateItem(ctx context.Context, i domain.Item) (domain.Item, err
 	return s.Item(ctx, i.ID)
 }
 
+// DeleteItem also takes the item out of its outfits, and removes an outfit that
+// has nothing left.
 func (s *Store) DeleteItem(ctx context.Context, id int64) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM item WHERE id=?`, id)
-	return oneRow(res, err)
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `DELETE FROM item WHERE id=?`, id)
+		if err := oneRow(res, err); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM outfit WHERE NOT EXISTS (SELECT 1 FROM outfit_item WHERE outfit_id=outfit.id)`)
+		return err
+	})
 }
 
 func (s *Store) Item(ctx context.Context, id int64) (domain.Item, error) {

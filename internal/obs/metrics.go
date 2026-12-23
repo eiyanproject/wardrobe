@@ -6,6 +6,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+
+	"github.com/eiyanproject/wardrobe/internal/domain"
 )
 
 type Metrics struct {
@@ -15,6 +17,7 @@ type Metrics struct {
 	Errors   *prometheus.CounterVec   // kind
 	PageLoad *prometheus.HistogramVec // page
 	Cleaned  prometheus.Gauge
+	Worn     *prometheus.CounterVec // source
 }
 
 func NewMetrics(version, commit string) *Metrics {
@@ -37,12 +40,18 @@ func NewMetrics(version, commit string) *Metrics {
 		Cleaned: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "wardrobe_cleanup_last_success_timestamp", Help: "When the daily clean-up last finished.",
 		}),
+		Worn: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "wardrobe_outfits_worn_total", Help: "Outfits worn, by whether the app suggested them.",
+		}, []string{"source"}),
+	}
+	for _, source := range domain.Sources {
+		m.Worn.WithLabelValues(source) // 0 instead of nothing until the first
 	}
 	info := prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "wardrobe_build_info", Help: "The version that is running.",
 	}, []string{"version", "commit"})
 	info.WithLabelValues(version, commit).Set(1)
-	m.Registry.MustRegister(m.Requests, m.Duration, m.Errors, m.PageLoad, m.Cleaned, info,
+	m.Registry.MustRegister(m.Requests, m.Duration, m.Errors, m.PageLoad, m.Cleaned, m.Worn, info,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }

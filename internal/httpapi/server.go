@@ -48,6 +48,7 @@ func newServer(d Deps) *server {
 	s.debugRoutes()
 	s.itemRoutes()
 	s.photoRoutes()
+	s.outfitRoutes()
 	s.gauges()
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, http.StatusNotFound, "not_found", "There is nothing at this address.")
