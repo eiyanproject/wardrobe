@@ -1,0 +1,17 @@
+# The shared homelab checks.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    uses: eiyanproject/homelab/.github/workflows/go.yml@main
+    with:
+      coverage-min: 70

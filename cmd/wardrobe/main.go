@@ -1,0 +1,102 @@
+// Command wardrobe is the app: pages, API, database and photos.
+//
+//	wardrobe          serve
+//	wardrobe health   exit 0 when the running app answers (Docker's check)
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/eiyanproject/wardrobe/internal/config"
+	"github.com/eiyanproject/wardrobe/internal/httpapi"
+	"github.com/eiyanproject/wardrobe/internal/obs"
+	"github.com/eiyanproject/wardrobe/internal/store"
+	"github.com/eiyanproject/wardrobe/internal/web"
+)
+
+// Set by the build: -ldflags "-X main.version=... -X main.commit=..."
+var version, commit = "dev", "unknown"
+
+func main() {
+	log := obs.NewLogger(os.Stdout)
+	cfg, err := config.Load(os.Getenv)
+	if err == nil {
+		if len(os.Args) > 1 && os.Args[1] == "health" {
+			err = health(cfg.Addr)
+		} else {
+			err = serve(cfg, log)
+		}
+	}
+	if err != nil {
+		log.Error("stopped", "err", err.Error())
+		os.Exit(1)
+	}
+}
+
+func health(addr string) error {
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	c := http.Client{Timeout: 3 * time.Second}
+	res, err := c.Get("http://127.0.0.1:" + port + "/healthz")
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("healthz answered %d", res.StatusCode)
+	}
+	return nil
+}
+
+func serve(cfg config.Config, log *slog.Logger) error {
+	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
+		return err
+	}
+	st, err := store.Open(filepath.Join(cfg.DataDir, "wardrobe.db"))
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+
+	srv := &http.Server{
+		Addr: cfg.Addr,
+		Handler: httpapi.New(httpapi.Deps{
+			Store: st, Cfg: cfg, Metrics: obs.NewMetrics(version, commit), Log: log,
+			Now: time.Now, Version: version, Web: web.FS(),
+		}),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	failed := make(chan error, 1)
+	go func() { failed <- srv.ListenAndServe() }()
+	log.Info("started", "addr", cfg.Addr, "version", version)
+
+	select {
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
+	}
+	log.Info("stopping")
+	bye, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(bye); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}

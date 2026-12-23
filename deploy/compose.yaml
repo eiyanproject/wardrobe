@@ -1,0 +1,19 @@
+name: wardrobe
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.app
+    image: ghcr.io/eiyanproject/wardrobe-app:${WARDROBE_TAG:-latest}
+    restart: unless-stopped
+    ports: ["8080:8080"]
+    environment:
+      GOMEMLIMIT: 100MiB
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      TZ: ${TZ:-Asia/Tokyo}
+    volumes: ["${WARDROBE_DATA:-/srv/wardrobe/data}:/data"]
+    mem_limit: 128m
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

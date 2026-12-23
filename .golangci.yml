@@ -1,0 +1,6 @@
+# golangci-lint v2, the same settings as command-center.
+version: "2"
+linters:
+  exclusions:
+    presets:
+      - std-error-handling
