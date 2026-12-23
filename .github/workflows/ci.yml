@@ -15,3 +15,9 @@ jobs:
     uses: eiyanproject/homelab/.github/workflows/go.yml@main
     with:
       coverage-min: 70
+  web:
+    uses: eiyanproject/homelab/.github/workflows/typescript.yml@main
+    with:
+      working-directory: web
+      lint-command: npm run lint
+      playwright: true

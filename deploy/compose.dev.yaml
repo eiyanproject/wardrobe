@@ -1,0 +1,10 @@
+# For trying it on a PC: the data is in a Docker volume, and
+# /api/v1/debug/panic fails on purpose.
+#   docker compose -f deploy/compose.yaml -f deploy/compose.dev.yaml up --build -d
+services:
+  app:
+    environment:
+      WARDROBE_DEBUG_PANIC: "1"
+    volumes: ["dev-data:/data"]
+volumes:
+  dev-data:

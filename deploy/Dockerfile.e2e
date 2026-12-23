@@ -1,0 +1,5 @@
+# Chromium and its libraries for scripts/check.sh e2e. Rebuilt when
+# Playwright changes, because each version wants its own browser.
+FROM node:lts
+ARG PLAYWRIGHT
+RUN npx --yes "playwright@$PLAYWRIGHT" install --with-deps --only-shell chromium && rm -rf /root/.npm /var/lib/apt/lists/*

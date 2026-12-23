@@ -34,8 +34,48 @@ lint_go() {
     golangci/golangci-lint:latest golangci-lint run ./...
 }
 
+node_run() {  # node_run IMAGE COMMAND...
+  local image=$1; shift
+  docker run --rm --init -v "$src:/src" -v wardrobe-node:/src/web/node_modules -v wardrobe-npm:/root/.npm \
+    -w /src/web -e CI=1 "$image" "$@"
+}
+
+check_web() {
+  if [[ $# -gt 0 ]]; then node_run node:lts npm "$@"; return; fi
+  # The modules live in a volume; they are installed again when the lock changes.
+  node_run node:lts sh -c '
+    h=$(sha256sum package-lock.json | cut -c1-64)
+    [ "$(cat node_modules/.lock-sum 2>/dev/null)" = "$h" ] || { npm ci --no-audit --no-fund && echo "$h" > node_modules/.lock-sum; }
+    npm run lint && npm run build && npm test'
+}
+
+check_e2e() {  # needs the pages built by check_web
+  local version image
+  version=$(node_run node:lts node -p 'require("@playwright/test/package.json").version')
+  image=wardrobe-e2e:$version
+  docker image inspect "$image" >/dev/null 2>&1 ||
+    docker build -q -t "$image" --build-arg "PLAYWRIGHT=$version" -f deploy/Dockerfile.e2e deploy
+  go_run env CGO_ENABLED=0 go build -o web/e2e/.bin/wardrobe ./cmd/wardrobe
+  e2e_run() { node_run "$image" env WARDROBE_BIN=./e2e/.bin/wardrobe npx --no-install playwright test --project=chromium "$@"; }
+  if [[ $# -gt 0 ]]; then e2e_run "$@"; return; fi
+  # Each file has its own container, server and database, so they can share the wait.
+  local spec name pids=() names=() ok=0 i
+  for spec in web/e2e/*.spec.ts; do
+    name=$(basename "$spec" .spec.ts)
+    e2e_run "e2e/$name.spec.ts" --output "test-results/$name" >"web/test-results-$name.log" 2>&1 &
+    pids+=("$!") names+=("$name")
+  done
+  for i in "${!pids[@]}"; do
+    if wait "${pids[$i]}"; then echo "e2e ${names[$i]}: $(grep -E '^ +[0-9]+ passed' "web/test-results-${names[$i]}.log")"
+    else echo "e2e ${names[$i]}: FAILED"; cat "web/test-results-${names[$i]}.log"; ok=1; fi
+  done
+  return "$ok"
+}
+
 case "${1:-all}" in
   go) shift; check_go "$@" ;;
-  all) check_go ;;
+  web) shift; check_web "$@" ;;
+  e2e) shift; check_e2e "$@" ;;
+  all) check_go; check_web; check_e2e ;;
   *) echo "unknown check: $1" >&2; exit 2 ;;
 esac

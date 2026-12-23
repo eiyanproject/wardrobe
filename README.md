@@ -5,7 +5,7 @@ season, occasion and style. One Go binary with SQLite and photos in one folder.
 
 ```bash
 scripts/check.sh                 # every check, in Docker
-docker compose -f deploy/compose.yaml up --build -d   # http://localhost:8080
+docker compose -f deploy/compose.yaml -f deploy/compose.dev.yaml up --build -d   # http://localhost:8080
 ```
 
 Settings: [.env.example](.env.example). There is no login: keep it on the LAN.

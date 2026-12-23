@@ -7,3 +7,5 @@ internal/web/dist/*
 !internal/web/dist/.keep
 *.out
 .superpowers/
+web/e2e/.bin/
+web/test-results-*.log
