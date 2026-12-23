@@ -1,10 +1,11 @@
-import { addItem, ApiError, deleteItem, full, getItem, lists, sendPhoto, updateItem, type Choice, type Item, type ItemInput, type Lists } from '../api'
+import { addItem, ApiError, deleteItem, full, getItem, lists, sendPhoto, updateItem, wearsOf, type Choice, type Item, type ItemInput, type Lists } from '../api'
 import { back, type Screen } from '../router'
 import { shrink } from '../shrink'
 import { ask } from '../ui/dialog'
 import { el } from '../ui/dom'
 import { picture } from '../ui/garment'
 import { toast } from '../ui/toast'
+import { when } from '../ui/when'
 
 const formalities: Choice[] = [
   { id: '1', label: 'Very casual' },
@@ -32,7 +33,7 @@ function choices(name: string, title: string, kind: 'radio' | 'checkbox', list: 
   return { node, inputs, problem }
 }
 
-function edit(l: Lists, start: Item | null, signal: AbortSignal): Node {
+function edit(l: Lists, start: Item | null, worn: string, signal: AbortSignal): Node {
   let item = start
   let photo: Promise<Blob> | null = null // chosen but not yet sent
   let saving = false
@@ -246,7 +247,7 @@ function edit(l: Lists, start: Item | null, signal: AbortSignal): Node {
     'form',
     { class: 'item', novalidate: true, onsubmit: (e: Event) => { e.preventDefault(); void submit() } },
     heading,
-    el('div', { class: 'side' }, frame, file, photoLabel, photoProblem),
+    el('div', { class: 'side' }, frame, file, photoLabel, photoProblem, worn && el('p', { class: 'quiet' }, worn)),
     el(
       'div',
       { class: 'stack' },
@@ -269,9 +270,11 @@ function edit(l: Lists, start: Item | null, signal: AbortSignal): Node {
   )
 }
 
-export const newItem: Screen = async (_params, signal) => edit(await lists(), null, signal)
+export const newItem: Screen = async (_params, signal) => edit(await lists(), null, '', signal)
 
 export const oneItem: Screen = async ({ id }, signal) => {
-  const [l, item] = await Promise.all([lists(), getItem(Number(id), signal)])
-  return edit(l, item, signal)
+  const [l, item, { wears, today }] = await Promise.all([lists(), getItem(Number(id), signal), wearsOf(Number(id), signal)])
+  const last = wears[0] ? when(wears[0].date, today) : ''
+  const worn = wears.length === 0 ? 'Not worn yet' : wears.length === 1 ? `Worn once, ${last}` : `Worn ${wears.length} times, last ${last}`
+  return edit(l, item, worn, signal)
 }

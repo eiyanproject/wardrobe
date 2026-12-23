@@ -136,3 +136,35 @@ export function lists(): Promise<Lists> {
 
 export const thumb = (photo: number) => `/api/v1/photos/${photo}/thumb`
 export const full = (photo: number) => `/api/v1/photos/${photo}`
+
+export type Source = 'suggested' | 'picked'
+export type PieceInput = { item_id: number; x?: number; y?: number; scale?: number; layer?: number }
+export type Outfit = {
+  id: number
+  name: string
+  source: Source
+  last_worn: string
+  pieces: { item_id: number; x: number | null; y: number | null; scale: number | null; layer: number | null; item: Item }[]
+}
+export type Asked = { occasion: string; style: string; time: string; season: string }
+export type Suggestions = {
+  asked: Asked
+  outfits: { items: Item[]; reasons: string[]; worn_today: boolean }[]
+  missing: string[]
+  style: string
+  fallback: boolean
+}
+
+export const suggest = (q: Partial<Asked>, signal?: AbortSignal) =>
+  call<Suggestions>('GET', `/suggestions?${new URLSearchParams(Object.entries(q).filter(([, v]) => v))}`, undefined, signal)
+export const check = (item_ids: number[], q: Partial<Asked>, signal?: AbortSignal) =>
+  call<{ reasons: string[] }>('POST', '/outfits/check', { item_ids, ...q }, signal)
+
+export const outfits = (signal?: AbortSignal) => call<{ outfits: Outfit[]; today: string }>('GET', '/outfits', undefined, signal)
+export const getOutfit = (id: number, signal?: AbortSignal) => call<Outfit>('GET', `/outfits/${id}`, undefined, signal)
+export const saveOutfit = (o: { name?: string; source: Source; pieces: PieceInput[] }) => call<Outfit>('POST', '/outfits', o)
+export const updateOutfit = (id: number, o: { name?: string; pieces?: PieceInput[] }) => call<Outfit>('PATCH', `/outfits/${id}`, o)
+export const deleteOutfit = (id: number) => call<void>('DELETE', `/outfits/${id}`)
+
+export const wear = (w: { outfit_id: number } | { item_ids: number[]; source: Source }) => call<{ id: number }>('POST', '/wears', w)
+export const wearsOf = (item: number, signal?: AbortSignal) => call<{ wears: { date: string }[]; today: string }>('GET', `/wears?item=${item}`, undefined, signal)

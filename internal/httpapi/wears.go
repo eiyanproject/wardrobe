@@ -26,7 +26,7 @@ func (s *server) listWears(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "database", err)
 		return
 	}
-	s.writeJSON(w, http.StatusOK, map[string]any{"wears": ws})
+	s.writeJSON(w, http.StatusOK, map[string]any{"wears": ws, "today": s.today()})
 }
 
 func (s *server) addWear(w http.ResponseWriter, r *http.Request) {

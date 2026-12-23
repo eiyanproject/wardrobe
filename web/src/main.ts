@@ -1,20 +1,23 @@
 import '@fontsource-variable/instrument-sans/index.css'
 import './style.css'
 import { watch } from './errors'
-import { go, route, start } from './router'
+import { route, start } from './router'
+import { newCanvas, oneCanvas } from './screens/canvas'
 import { newItem, oneItem } from './screens/item'
+import { outfitsPage } from './screens/outfits'
 import { statusPage } from './screens/status'
+import { today } from './screens/today'
 import { wardrobe } from './screens/wardrobe'
 import { el } from './ui/dom'
 import { readyToasts } from './ui/toast'
 
 watch()
 
-route('/', 'Wardrobe', async () => {
-  go('/wardrobe', true) // until the Today screen exists
-  return el('div')
-})
+route('/', 'Today', today)
 route('/wardrobe', 'Wardrobe', wardrobe)
+route('/canvas', 'Canvas', newCanvas)
+route('/canvas/:id', 'Canvas', oneCanvas)
+route('/outfits', 'Outfits', outfitsPage)
 route('/status', 'Status', statusPage)
 route('/items/new', 'Add clothes', newItem)
 route('/items/:id', 'Item', oneItem)
@@ -26,11 +29,13 @@ app?.append(
   el(
     'nav',
     { 'aria-label': 'Main' },
-    el('a', { class: 'brand', href: '/wardrobe' }, 'Wardrobe'),
-    el('a', { href: '/status' }, 'Status'),
-    el('a', { class: 'button', href: '/items/new' }, 'Add clothes'),
+    el('a', { href: '/' }, 'Today'),
+    el('a', { href: '/wardrobe' }, 'Wardrobe'),
+    el('a', { href: '/outfits' }, 'Outfits'),
+    el('a', { class: 'button', href: '/items/new' }, 'Add', el('span', { class: 'rest' }, ' clothes')),
   ),
   main,
+  el('footer', {}, el('a', { href: '/status' }, 'Status')),
 )
 readyToasts()
 start(main)

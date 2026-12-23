@@ -1,4 +1,5 @@
 import { itemQuery, items, lists, type Choice, type Filter, type Item, type Lists } from '../api'
+import { add, empty, remove, type Canvas } from '../canvas/model'
 import type { Screen } from '../router'
 import { el, plural } from '../ui/dom'
 import { picture, seasonNames, styleName } from '../ui/garment'
@@ -14,10 +15,10 @@ function readFilter(): Filter {
 const count = (f: Filter) =>
   (f.type?.length ?? 0) + (f.colour?.length ?? 0) + (f.season?.length ?? 0) + (f.style?.length ?? 0) + (f.slot?.length ?? 0) + (f.retired ? 1 : 0)
 
-function card(i: Item, l: Lists) {
+function card(i: Item, l: Lists, pick: HTMLInputElement | null) {
   return el(
     'li',
-    {},
+    { class: 'tile' },
     el(
       'a',
       { class: 'card', href: `/items/${i.id}` },
@@ -25,6 +26,7 @@ function card(i: Item, l: Lists) {
       el('span', { class: 'name' }, i.name, i.favourite && el('span', { class: 'favourite' }, el('span', { class: 'unseen' }, ' (favourite)'))),
       el('span', { class: 'quiet' }, `${styleName(i.formality)}, ${seasonNames(i, l)}`),
     ),
+    pick && el('label', { class: 'pick' }, pick, el('span', { class: 'unseen' }, `Pick ${i.name}`)),
   )
 }
 
@@ -49,14 +51,41 @@ export const wardrobe: Screen = async (_params, signal) => {
     sheet.showModal()
   }
 
+  // --- clothes picked for an outfit; they stay picked while the filters change ---
+  let picked: Canvas = empty
+  const boxes = new Map<number, HTMLInputElement>()
+  const pickedCount = el('p', { role: 'status' })
+  const pickedNow = el('div', { class: 'picked' })
+  const openCanvas = el('a', { class: 'button' }, 'Open on canvas')
+  const bar = el('div', { class: 'save', hidden: true }, pickedCount, pickedNow, el('button', { class: 'button plain', type: 'button', onclick: () => pickTo(empty) }, 'Clear'), openCanvas)
+
+  function pickTo(next: Canvas) {
+    picked = next
+    const on = picked.pieces.map((p) => p.item.id)
+    for (const [id, box] of boxes) box.checked = on.includes(id)
+    bar.hidden = on.length === 0
+    pickedCount.textContent = on.length > 0 ? `${on.length} picked` : ''
+    pickedNow.replaceChildren(...picked.pieces.map((p) => picture(p.item, l)))
+    openCanvas.setAttribute('href', `/canvas?items=${on.join(',')}`)
+  }
+
+  function pickBox(i: Item) {
+    if (i.retired_at) return null
+    // One of each kind, as on the canvas: another shirt takes the place of the first.
+    const box = el('input', { type: 'checkbox', checked: picked.pieces.some((p) => p.item.id === i.id), onchange: () => pickTo(box.checked ? add(picked, i) : remove(picked, i.slot)) })
+    boxes.set(i.id, box)
+    return box
+  }
+
   function draw(list: Item[]) {
     const n = count(filter)
     open.textContent = n > 0 ? `Filters (${n})` : 'Filters'
     done.textContent = `Show ${plural(list.length, 'item')}`
     found.textContent = list.length > 0 ? plural(list.length, filter.retired ? 'retired item' : 'item') : ''
     problem.hidden = true
+    boxes.clear()
     if (list.length > 0) {
-      results.replaceChildren(el('ul', { class: 'grid', 'aria-label': 'Clothes' }, ...list.map((i) => card(i, l))))
+      results.replaceChildren(el('ul', { class: 'grid', 'aria-label': 'Clothes' }, ...list.map((i) => card(i, l, pickBox(i)))))
     } else if (n > 0) {
       results.replaceChildren(
         el('section', { class: 'notice' }, el('h2', {}, 'Nothing matches these filters'), el('button', { class: 'button', type: 'button', onclick: clear }, 'Clear filters')),
@@ -139,7 +168,7 @@ export const wardrobe: Screen = async (_params, signal) => {
     { class: 'wardrobe' },
     el('header', { class: 'head' }, el('h1', {}, 'Wardrobe'), found, open),
     aside,
-    el('div', {}, problem, results),
+    el('div', {}, problem, results, bar),
     sheet,
   )
 }

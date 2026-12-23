@@ -31,11 +31,62 @@ export const currentPage = () => routes.find((r) => match(r.pattern, location.pa
 let main: HTMLElement
 let leave = new AbortController()
 
+type Guard = { ask: () => Promise<boolean>; dirty: () => boolean }
+let guard: Guard | null = null
+let asking = false
+let at = 0 // how many pages of this app came before this one in the history
+
+/**
+ * While a page has something to lose, leaving it asks first. The page that
+ * set this is the only one it holds for. null: nothing to lose any more.
+ */
+export function askBeforeLeaving(ask: (() => Promise<boolean>) | null, dirty: () => boolean = () => true) {
+  guard = ask ? { ask, dirty } : null
+}
+
+async function mayLeave(): Promise<boolean> {
+  if (!guard?.dirty()) return true
+  if (asking) return false
+  asking = true
+  try {
+    return await guard.ask()
+  } finally {
+    asking = false
+  }
+}
+
 /** Goes to a page of this app. replace: Back skips the page being left. */
 export function go(path: string, replace = false) {
+  if (guard?.dirty()) void mayLeave().then((yes) => yes && leaveFor(path, replace))
+  else leaveFor(path, replace)
+}
+
+function leaveFor(path: string, replace: boolean) {
   history.replaceState({ ...history.state, y: scrollY }, '')
   if (replace) history.replaceState(history.state, '', path)
-  else history.pushState({ inside: true }, '', path)
+  else history.pushState({ inside: true, at: ++at }, '', path)
+  void show(performance.now())
+}
+
+/** Back and Forward: the address has changed already, so put it back to ask. */
+let undoing = false
+async function moved() {
+  const to = (history.state as { at?: number } | null)?.at ?? 0
+  if (undoing) {
+    undoing = false
+    return
+  }
+  if (guard?.dirty() && to !== at) {
+    const by = to - at
+    undoing = true
+    history.go(-by)
+    if (await mayLeave()) {
+      guard = null
+      history.go(by)
+    }
+    return
+  }
+  at = to
   void show(performance.now())
 }
 
@@ -47,6 +98,7 @@ export function back(path: string) {
 
 async function show(start: number) {
   leave.abort()
+  guard = null
   leave = new AbortController()
   const { signal } = leave
   const found = routes.map((r) => ({ r, params: match(r.pattern, location.pathname) })).find((x) => x.params)
@@ -87,7 +139,9 @@ function failed(e: unknown): Node {
 export function start(into: HTMLElement) {
   main = into
   history.scrollRestoration = 'manual'
-  addEventListener('popstate', () => void show(performance.now()))
+  at = (history.state as { at?: number } | null)?.at ?? 0
+  addEventListener('popstate', () => void moved())
+  addEventListener('beforeunload', (e) => { if (guard?.dirty()) e.preventDefault() })
   document.addEventListener('click', (e) => {
     const a = e.target instanceof Element ? e.target.closest('a') : null
     if (!a || a.origin !== location.origin || a.target || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
