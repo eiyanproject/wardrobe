@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 )
 
 var (
@@ -100,6 +101,21 @@ func (f Files) Remove(name string) error {
 		return err
 	}
 	return nil
+}
+
+// Before lists the files last written before t, unfinished ones included.
+func (f Files) Before(t time.Time) ([]string, error) {
+	entries, err := os.ReadDir(f.Dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	var out []string
+	for _, e := range entries {
+		if i, err := e.Info(); err == nil && !e.IsDir() && i.ModTime().Before(t) {
+			out = append(out, e.Name())
+		}
+	}
+	return out, err
 }
 
 // Bytes is the size of all photos together.

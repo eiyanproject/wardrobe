@@ -14,6 +14,7 @@ type Metrics struct {
 	Duration *prometheus.HistogramVec // route
 	Errors   *prometheus.CounterVec   // kind
 	PageLoad *prometheus.HistogramVec // page
+	Cleaned  prometheus.Gauge
 }
 
 func NewMetrics(version, commit string) *Metrics {
@@ -33,12 +34,15 @@ func NewMetrics(version, commit string) *Metrics {
 			Name: "wardrobe_page_load_seconds", Help: "Time until a screen is shown, measured in the browser.",
 			Buckets: []float64{.1, .2, .3, .5, 1, 2, 3, 5, 10},
 		}, []string{"page"}),
+		Cleaned: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "wardrobe_cleanup_last_success_timestamp", Help: "When the daily clean-up last finished.",
+		}),
 	}
 	info := prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "wardrobe_build_info", Help: "The version that is running.",
 	}, []string{"version", "commit"})
 	info.WithLabelValues(version, commit).Set(1)
-	m.Registry.MustRegister(m.Requests, m.Duration, m.Errors, m.PageLoad, info,
+	m.Registry.MustRegister(m.Requests, m.Duration, m.Errors, m.PageLoad, m.Cleaned, info,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }

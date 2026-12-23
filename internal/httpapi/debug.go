@@ -20,6 +20,11 @@ func (s *server) debugRoutes() {
 	s.mux.HandleFunc("GET /api/v1/debug/summary", s.debugSummary)
 	s.mux.HandleFunc("GET /api/v1/debug/errors", s.debugErrors)
 	s.mux.HandleFunc("GET /api/v1/debug/errors/{request_id}", s.debugError)
+	if s.Cfg.DebugPanic {
+		s.mux.HandleFunc("GET /api/v1/debug/panic", func(http.ResponseWriter, *http.Request) {
+			panic("a test panic, asked for with WARDROBE_DEBUG_PANIC")
+		})
+	}
 }
 
 func (s *server) debugSummary(w http.ResponseWriter, r *http.Request) {

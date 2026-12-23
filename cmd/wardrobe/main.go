@@ -81,12 +81,13 @@ func serve(cfg config.Config, log *slog.Logger) error {
 	}
 	defer rec.Flush(3 * time.Second)
 
+	deps := httpapi.Deps{
+		Store: st, Files: photo.Files{Dir: filepath.Join(cfg.DataDir, "photos"), Free: photo.DiskUsed}, Cfg: cfg, Metrics: metrics, Errors: rec, Log: log,
+		Now: time.Now, Version: version, Web: web.FS(),
+	}
 	srv := &http.Server{
-		Addr: cfg.Addr,
-		Handler: httpapi.New(httpapi.Deps{
-			Store: st, Files: photo.Files{Dir: filepath.Join(cfg.DataDir, "photos"), Free: photo.DiskUsed}, Cfg: cfg, Metrics: metrics, Errors: rec, Log: log,
-			Now: time.Now, Version: version, Web: web.FS(),
-		}),
+		Addr:              cfg.Addr,
+		Handler:           httpapi.New(deps),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -94,6 +95,7 @@ func serve(cfg config.Config, log *slog.Logger) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go deps.CleanDaily(ctx)
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()
 	log.Info("started", "addr", cfg.Addr, "version", version)
