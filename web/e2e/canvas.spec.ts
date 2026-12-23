@@ -256,3 +256,61 @@ test.describe('with a finger', () => {
     expect(await page.evaluate(() => scrollY)).toBeGreaterThan(50)
   })
 })
+
+test('a piece whose type changed is still shown, and the canvas says when it no longer fits', async ({ page, request }) => {
+  const [shirt, coat] = await seed(request, { type: 'shirt', colours: ['white'], name: 'White shirt' }, { type: 'coat', colours: ['black'], name: 'Black coat' })
+  const made = await (await request.post('/api/v1/outfits', { data: { source: 'picked', pieces: [{ item_id: shirt }, { item_id: coat }] } })).json()
+  await request.patch(`/api/v1/items/${shirt}`, { data: { type: 'jacket' } })
+  await page.goto('/outfits')
+  await expect(saved(page).first().locator('.piece')).toHaveCount(2)
+  await page.goto(`/canvas/${made.id}`)
+  await expect(piece(page, 'Black coat')).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText('White shirt')
+})
+
+test('while it saves nothing can change, and a failure keeps the work', async ({ page, request }) => {
+  const ids = await seed(request, ...clothes)
+  await page.goto(`/canvas?items=${ids[0]},${ids[2]}`)
+  await expect(piece(page, 'White shirt')).toBeVisible()
+  await page.route('**/api/v1/outfits', async (r) => {
+    await new Promise((done) => setTimeout(done, 700))
+    await r.abort()
+  })
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Saving')).toBeVisible()
+  await page.getByText('\u203a').click({ force: true, timeout: 500 }).catch(() => undefined)
+  await expect(page.getByRole('alert')).toContainText('cannot be reached')
+  await expect(piece(page, 'White shirt')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save' })).toBeFocused()
+})
+
+test('"Worn today" is only for the pieces that were worn', async ({ page, request }) => {
+  const ids = await seed(request, ...clothes)
+  await page.goto(`/canvas?items=${ids[0]},${ids[2]}`)
+  await page.route('**/api/v1/wears', async (r) => {
+    await new Promise((done) => setTimeout(done, 600))
+    await r.continue()
+  })
+  const answer = page.waitForResponse('**/api/v1/wears')
+  await page.getByRole('button', { name: 'Wear this' }).click()
+  await page.getByRole('button', { name: 'Next top' }).click()
+  await answer
+  await page.waitForTimeout(200)
+  await expect(page.getByRole('button', { name: 'Wear this' })).toBeVisible()
+  await page.getByRole('button', { name: 'Previous top' }).click()
+  await expect(page.getByRole('button', { name: 'Worn today' })).toBeVisible()
+})
+
+test.describe('on a phone', () => {
+  test.use({ viewport: sizes.phone })
+  test('after saving, Outfits opens at the top', async ({ page, request }) => {
+    const ids = await seed(request, ...clothes)
+    for (const id of ids) await request.post('/api/v1/outfits', { data: { source: 'picked', pieces: [{ item_id: id }] } })
+    await page.goto(`/canvas?items=${ids[0]},${ids[2]}`)
+    await page.getByLabel('Name').fill('Late')
+    expect(await page.evaluate(() => scrollY)).toBeGreaterThan(50)
+    await page.getByRole('button', { name: 'Save' }).click()
+    await expect(saved(page).first()).toContainText('Late')
+    expect(await page.evaluate(() => scrollY)).toBe(0)
+  })
+})

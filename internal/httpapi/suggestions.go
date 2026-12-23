@@ -69,9 +69,15 @@ func (s *server) suggestions(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "database", err)
 		return
 	}
+	saved, err := s.Store.SavedKeys(r.Context())
+	if err != nil {
+		s.fail(w, r, "database", err)
+		return
+	}
 	type card struct {
 		outfit.Scored
 		WornToday bool `json:"worn_today"`
+		Saved     bool `json:"saved"`
 	}
 	cards := []card{}
 	for _, o := range a.Outfits {
@@ -79,9 +85,10 @@ func (s *server) suggestions(w http.ResponseWriter, r *http.Request) {
 		for n, i := range o.Items {
 			ids[n] = i.ID
 		}
-		cards = append(cards, card{o, worn[domain.Key(ids)]})
+		key := domain.Key(ids)
+		cards = append(cards, card{o, worn[key], saved[key]})
 	}
-	s.writeJSON(w, http.StatusOK, map[string]any{"asked": q, "outfits": cards, "missing": a.Missing, "style": a.Style, "fallback": a.Fallback})
+	s.writeJSON(w, http.StatusOK, map[string]any{"asked": q, "outfits": cards, "missing": a.Missing, "why": a.Why, "style": a.Style, "fallback": a.Fallback})
 }
 
 // debugSuggestions shows why an outfit won: every one that was judged.

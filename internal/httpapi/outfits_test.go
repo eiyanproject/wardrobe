@@ -266,12 +266,15 @@ type suggested struct {
 	Style    string
 	Missing  []string
 	Fallback bool
-	Outfits  []struct {
-		Items     []domain.Item
-		Points    struct{ Fit, Season, Colour, Rest, Extra, Total int }
-		Reasons   []string
-		WornToday bool `json:"worn_today"`
-	}
+	Outfits  []suggestedOutfit
+}
+
+type suggestedOutfit struct {
+	Items     []domain.Item
+	Points    struct{ Fit, Season, Colour, Rest, Extra, Total int }
+	Reasons   []string
+	WornToday bool `json:"worn_today"`
+	Saved     bool
 }
 
 func suggestions(t *testing.T, h http.Handler, query string) suggested {
@@ -387,5 +390,48 @@ func TestTappingManyTimesAtOnce(t *testing.T) {
 	}
 	if len(outfits(t, h)) != 1 || len(wears(t, h, "")) != 1 {
 		t.Errorf("%d outfits, %d wears", len(outfits(t, h)), len(wears(t, h, "")))
+	}
+}
+
+func TestSavingWithoutPlacesKeepsTheArrangement(t *testing.T) {
+	h, _ := dressed(t)
+	keep(t, h, 201, `{"name":"Friday","source":"picked","pieces":[{"item_id":1,"x":0.2,"scale":2},{"item_id":2},{"item_id":3}]}`)
+	if s := suggestions(t, h, "?occasion=work&style=smart"); !slices.ContainsFunc(s.Outfits, func(o suggestedOutfit) bool { return o.Saved }) {
+		t.Error("the suggestion does not say it is saved")
+	}
+	if o := keep(t, h, 200, three); o.Name != "Friday" || o.Pieces[0].X == nil || *o.Pieces[0].X != 0.2 || *o.Pieces[0].Scale != 2 {
+		t.Errorf("%+v", o.Pieces[0])
+	}
+}
+
+func TestSwapWearSaveIsOneWear(t *testing.T) {
+	h, _ := dressed(t)
+	o := keep(t, h, 201, three)
+	at := fmt.Sprintf("/api/v1/outfits/%d", o.ID)
+	wear(t, h, 201, `{"item_ids":[4,2,3],"source":"picked"}`)
+	o = decode[domain.Outfit](t, do(t, h, "PATCH", at, `{"pieces":[{"item_id":4},{"item_id":2},{"item_id":3}]}`))
+	if o.LastWorn != "2026-12-23" {
+		t.Errorf("saved after wearing, and not worn: %+v", o)
+	}
+	wear(t, h, 200, fmt.Sprintf(`{"outfit_id":%d}`, o.ID))
+	if n := len(wears(t, h, "?item=4")); n != 1 {
+		t.Errorf("worn %d times", n)
+	}
+	// Away and back again: the history comes back too.
+	do(t, h, "PATCH", at, `{"pieces":[{"item_id":1},{"item_id":2},{"item_id":3}]}`)
+	o = decode[domain.Outfit](t, do(t, h, "PATCH", at, `{"pieces":[{"item_id":4},{"item_id":2},{"item_id":3}]}`))
+	if o.LastWorn != "2026-12-23" || len(wears(t, h, "")) != 1 {
+		t.Errorf("%+v", o)
+	}
+}
+
+func TestSavingADeletedOutfitListsItAgain(t *testing.T) {
+	h, _ := dressed(t)
+	o := keep(t, h, 201, three)
+	wear(t, h, 201, fmt.Sprintf(`{"outfit_id":%d}`, o.ID))
+	at := fmt.Sprintf("/api/v1/outfits/%d", o.ID)
+	do(t, h, "DELETE", at, "")
+	if w := do(t, h, "PATCH", at, `{"pieces":[{"item_id":1},{"item_id":2},{"item_id":3}]}`); w.Code != 200 || len(outfits(t, h)) != 1 {
+		t.Errorf("%d, %d listed", w.Code, len(outfits(t, h)))
 	}
 }

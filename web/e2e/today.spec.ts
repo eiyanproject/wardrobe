@@ -120,3 +120,42 @@ test('a failed answer says so, and the next choice clears it', async ({ page, re
   await page.getByRole('radio', { name: 'Everyday' }).check()
   await expect(page.getByRole('alert')).toBeHidden()
 })
+
+test('clothes for another season are not called missing', async ({ page, request }) => {
+  await seed(request, { type: 'tshirt', colours: ['white'], seasons: ['summer'] }, { type: 'jeans', colours: ['navy'] }, { type: 'sneakers', colours: ['white'] })
+  await page.goto('/')
+  await page.getByLabel('Season').selectOption('winter')
+  await expect(page.getByText('No casual top for winter')).toBeVisible()
+  await page.getByRole('link', { name: 'See your casual tops' }).click()
+  await expect(page.getByRole('list', { name: 'Clothes' }).getByRole('listitem')).toHaveCount(1)
+})
+
+test('a saved suggestion says so', async ({ page, request }) => {
+  const ids = await seed(request, casual[0]!, casual[2]!, casual[4]!)
+  await request.post('/api/v1/outfits', { data: { source: 'picked', pieces: ids.map((item_id) => ({ item_id })) } })
+  await page.goto('/')
+  await expect(cards(page).getByRole('button', { name: 'Saved' })).toBeVisible()
+})
+
+test('coming back the next morning asks again', async ({ page, request }) => {
+  await seed(request, ...casual)
+  await page.clock.install({ time: new Date('2026-12-23T20:00:00') })
+  await page.goto('/')
+  await cards(page).first().getByRole('button', { name: 'Wear this' }).click()
+  await expect(cards(page).first().getByRole('button', { name: 'Worn today' })).toBeVisible()
+  const back = () => page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')) })
+  let asked = 0
+  await page.route('**/api/v1/suggestions*', async (r) => {
+    asked++
+    const json = await (await r.fetch()).json()
+    for (const o of json.outfits) o.worn_today = false
+    await r.fulfill({ json: { ...json, asked: { ...json.asked, time: 'morning', season: 'spring' } } })
+  })
+  await back() // moments later: nothing to ask
+  await page.clock.setFixedTime(new Date('2026-12-24T07:00:00'))
+  await back()
+  await expect(cards(page).first().getByRole('button', { name: 'Wear this' })).toBeVisible()
+  await expect(page.getByLabel('Time')).toHaveValue('morning')
+  await expect(page.getByLabel('Season')).toHaveValue('spring')
+  expect(asked).toBe(1)
+})

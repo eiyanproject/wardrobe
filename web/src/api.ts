@@ -144,13 +144,14 @@ export type Outfit = {
   name: string
   source: Source
   last_worn: string
-  pieces: { item_id: number; x: number | null; y: number | null; scale: number | null; layer: number | null; item: Item }[]
+  pieces: { item_id: number; slot: string; x: number | null; y: number | null; scale: number | null; layer: number | null; item: Item }[]
 }
 export type Asked = { occasion: string; style: string; time: string; season: string }
 export type Suggestions = {
   asked: Asked
-  outfits: { items: Item[]; reasons: string[]; worn_today: boolean }[]
+  outfits: { items: Item[]; reasons: string[]; worn_today: boolean; saved: boolean }[]
   missing: string[]
+  why: Record<string, 'season' | 'occasion'>
   style: string
   fallback: boolean
 }

@@ -37,7 +37,7 @@ type Scored struct {
 }
 
 var occasionRange = map[string][2]int{
-	"home": {1, 2}, "sport": {1, 1}, "travel": {1, 3}, "everyday": {1, 3},
+	"home": {1, 2}, "sport": {1, 2}, "travel": {1, 3}, "everyday": {1, 3},
 	"date": {2, 5}, "work": {2, 5}, "party": {2, 5}, "ceremony": {4, 5},
 }
 

@@ -67,8 +67,8 @@ func TestEveryOccasionAndStyle(t *testing.T) {
 			if a.Fallback == (a.Style == st.ID) || a.Fallback != (len(a.Missing) > 0) {
 				t.Errorf("%s %s: style %s, fallback %v, missing %v", occasion, st.ID, a.Style, a.Fallback, a.Missing)
 			}
-			q.Style = a.Style
-			low, high, _ := allowed(q)
+			used, _ := domain.StyleByID(a.Style)
+			low, high := used.Min, used.Max
 			for _, o := range a.Outfits {
 				m := bySlot(t, o.Items)
 				_, top := m["top"]
@@ -341,6 +341,56 @@ func TestFormalOffice(t *testing.T) {
 	}
 	// Nothing is exactly smart enough: a ceremony then gets formal, not casual.
 	if a := Suggest(items, nil, ask("ceremony", "smart")); a.Style != "formal" || !a.Fallback {
+		t.Errorf("%+v", a)
+	}
+}
+
+// usual is one of each type, as the app fills it in.
+func usual(types ...string) []domain.Item {
+	out := []domain.Item{}
+	for n, typ := range types {
+		out = append(out, domain.Item{ID: int64(n + 1), Type: typ, Colours: []string{"navy"}}.Fill())
+	}
+	return out
+}
+
+func TestSportStaysCasual(t *testing.T) {
+	items := usual("tshirt", "sweatshirt", "jeans", "shorts", "sneakers", "sports_shoes", "shirt", "chinos", "loafers")
+	for _, season := range domain.Seasons {
+		q := ask("sport", "casual")
+		q.Season = season
+		if a := Suggest(items, nil, q); a.Style != "casual" || a.Fallback || len(a.Outfits) == 0 {
+			t.Errorf("%s: %+v", season, a)
+		}
+	}
+}
+
+func TestWholeStyleBeforeAnotherStyle(t *testing.T) {
+	// Every day and smart meet at 3 only; trousers are 4, and still smart.
+	items := usual("shirt", "trousers", "loafers", "tshirt", "jeans", "sneakers")
+	a := Suggest(items, nil, ask("everyday", "smart"))
+	if a.Style != "smart" || a.Fallback || len(a.Missing) != 0 || !slices.Equal(ids(a.Outfits[0].Items), []int64{1, 2, 3}) {
+		t.Fatalf("%+v", a)
+	}
+	// With chinos there is no need to stretch.
+	items = append(items, piece(7, "chinos", "navy"))
+	for _, o := range Suggest(items, nil, ask("everyday", "smart")).Outfits {
+		if slices.Contains(ids(o.Items), 2) {
+			t.Error("stretched without need")
+		}
+	}
+}
+
+func TestMissingSaysWhy(t *testing.T) {
+	items := usual("tshirt", "polo", "jeans", "sneakers")
+	a := Suggest(items, nil, ask("everyday", "casual"))
+	if !slices.Equal(a.Missing, []string{"top"}) || a.Why["top"] != "season" {
+		t.Errorf("tops for other seasons: %+v", a)
+	}
+	items = usual("sweatshirt", "jeans")
+	items[1].Occasions = []string{"home"}
+	a = Suggest(items, nil, ask("everyday", "casual"))
+	if !slices.Equal(a.Missing, []string{"bottom", "shoes"}) || a.Why["bottom"] != "occasion" || a.Why["shoes"] != "" {
 		t.Errorf("%+v", a)
 	}
 }

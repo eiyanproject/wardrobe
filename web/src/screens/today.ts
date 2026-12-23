@@ -9,19 +9,35 @@ import { toast } from '../ui/toast'
 
 const words: Record<string, string> = { bottom: 'bottoms' }
 
-/** "No formal top or shoes yet" */
+/** "No formal top or shoes yet", or "No casual top for winter" if there is one for other times. */
 function lacking(s: Suggestions): string {
-  const what = s.missing.map((m) => words[m] ?? m)
-  const last = what.pop() ?? ''
-  return `No ${s.asked.style} ${what.length > 0 ? `${what.join(', ')} or ${last}` : last} yet`
+  const list = (slots: string[]) => {
+    const what = slots.map((m) => words[m] ?? m)
+    const last = what.pop() ?? ''
+    return `no ${s.asked.style} ${what.length > 0 ? `${what.join(', ')} or ${last}` : last}`
+  }
+  const because = (w: string | undefined) => s.missing.filter((m) => s.why[m] === w)
+  const say = [
+    [because(undefined), 'yet'],
+    [because('season'), `for ${s.asked.season}`],
+    [because('occasion'), `marked for ${s.asked.occasion === 'everyday' ? 'every day' : s.asked.occasion}`],
+  ].flatMap(([slots, end]) => (slots && slots.length > 0 ? `${list(slots as string[])} ${end as string}` : [])).join(', and ')
+  return say.charAt(0).toUpperCase() + say.slice(1)
 }
+
+/** The way to clothes that are there, but marked for other times. */
+const others = (s: Suggestions) =>
+  s.missing.filter((m) => s.why[m]).map((m) => {
+    const kind = m === 'top' ? 'tops' : (words[m] ?? m)
+    return el('a', { class: 'button plain', href: `/wardrobe?style=${s.asked.style}&slot=${m}` }, `See your ${s.asked.style} ${kind}`)
+  })
 
 function card(o: Suggestions['outfits'][number], l: Lists) {
   const canvas = fromItems(o.items)
   const pieces = canvas.pieces.map((p) => ({ item_id: p.item.id }))
   const ids = pieces.map((p) => p.item_id)
   const wearing = onceButton('Wear this', 'Worn today', o.worn_today, () => wear({ item_ids: ids, source: 'suggested' }))
-  const saving = onceButton('Save', 'Saved', false, async () => toast(`Saved ${(await saveOutfit({ source: 'suggested', pieces })).name}`), 'button plain')
+  const saving = onceButton('Save', 'Saved', o.saved, async () => toast(`Saved ${(await saveOutfit({ source: 'suggested', pieces })).name}`), 'button plain')
   return el(
     'li',
     { class: 'outfit' },
@@ -43,8 +59,14 @@ export const today: Screen = async (_params, signal) => {
   const problem = el('p', { class: 'problem', role: 'alert', hidden: true })
   const results = el('div')
 
+  let answered = ''
+  const hour = () => new Date().toDateString() + new Date().getHours()
+
   function draw(s: Suggestions) {
     problem.hidden = true
+    answered = hour()
+    time.box.value = s.asked.time
+    season.box.value = s.asked.season
     if (s.outfits.length === 0) {
       say.textContent = ''
       results.replaceChildren(
@@ -53,7 +75,7 @@ export const today: Screen = async (_params, signal) => {
           { class: 'notice' },
           el('h2', {}, 'Nothing to suggest yet'),
           el('p', {}, `${lacking(s)}. An outfit needs a top and bottoms, or a dress, and shoes.`),
-          el('a', { class: 'button', href: '/items/new' }, 'Add clothes'),
+          el('div', { class: 'row' }, el('a', { class: 'button', href: '/items/new' }, 'Add clothes'), ...others(s)),
         ),
       )
       return
@@ -87,17 +109,21 @@ export const today: Screen = async (_params, signal) => {
     )
   const select = (name: 'time' | 'season', title: string, list: Choice[]) => {
     const box = el('select', { id: name, onchange: () => void change({ [name]: box.value }) }, ...list.map((c) => el('option', { value: c.id }, c.label)))
-    box.value = first.asked[name]
-    return el('div', { class: 'text' }, el('label', { for: name }, title), box)
+    return { box, node: el('div', { class: 'text' }, el('label', { for: name }, title), box) }
   }
+  const time = select('time', 'Time', l.times)
+  const season = select('season', 'Season', l.seasons)
   draw(first)
+
+  // A phone keeps the page overnight: ask again when it is looked at later.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && answered !== hour()) void change({}) }, { signal })
 
   const page = el(
     'div',
     { class: 'today' },
     el('h1', {}, 'What to wear today'),
     el('form', { class: 'moment', 'aria-label': 'What for', onsubmit: (e: Event) => e.preventDefault() },
-      chips('occasion', 'Occasion', l.occasions), chips('style', 'Style', l.styles), select('time', 'Time', l.times), select('season', 'Season', l.seasons)),
+      chips('occasion', 'Occasion', l.occasions), chips('style', 'Style', l.styles), time.node, season.node),
     problem,
     say,
     results,

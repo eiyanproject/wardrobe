@@ -62,12 +62,21 @@ export const setOf = (c: Canvas) => c.pieces.map((p) => p.item.id).toSorted((a, 
 
 export const fromItems = (items: readonly Item[]) => items.reduce<Canvas>(add, empty)
 
-export function fromOutfit(o: Outfit): Canvas {
-  const start = fromItems(o.pieces.map((p) => p.item))
-  return {
-    pieces: start.pieces.map((p) => {
-      const s = o.pieces.find((q) => q.item_id === p.item.id)
-      return { ...p, x: s?.x ?? p.x, y: s?.y ?? p.y, scale: s?.scale ?? p.scale, layer: s?.layer ?? p.layer }
-    }),
-  }
+/** A saved outfit as it was arranged, also when a piece has changed type since. */
+export const fromOutfit = (o: Outfit): Canvas => ({
+  pieces: o.pieces.map(({ item, slot, x, y, scale, layer }) => {
+    const u = usual(slot)
+    return { item, slot, x: x ?? u.x, y: y ?? u.y, scale: scale ?? u.scale, layer: layer ?? u.layer }
+  }),
+})
+
+/**
+ * Makes it a canvas that can be saved: one piece of each kind. A piece whose
+ * type changed gives way to one that did not; dropped are the ones left out.
+ */
+export function fit(c: Canvas): { canvas: Canvas; dropped: Item[] } {
+  const same = (p: Piece) => p.slot === p.item.slot
+  const kept = [...c.pieces.filter((p) => !same(p)), ...c.pieces.filter(same)].reduce((to, p) => add(to, p.item), empty)
+  const canvas = { pieces: kept.pieces.map((p) => c.pieces.find((q) => q.item.id === p.item.id && same(q)) ?? p) }
+  return { canvas, dropped: c.pieces.filter((p) => !canvas.pieces.some((q) => q.item.id === p.item.id)).map((p) => p.item) }
 }

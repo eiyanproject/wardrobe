@@ -63,7 +63,7 @@ export function go(path: string, replace = false) {
 
 function leaveFor(path: string, replace: boolean) {
   history.replaceState({ ...history.state, y: scrollY }, '')
-  if (replace) history.replaceState(history.state, '', path)
+  if (replace) history.replaceState({ ...history.state, y: 0 }, '', path)
   else history.pushState({ inside: true, at: ++at }, '', path)
   void show(performance.now())
 }

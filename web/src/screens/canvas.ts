@@ -1,5 +1,5 @@
 import { ApiError, check, getOutfit, items as allItems, lists, saveOutfit, updateOutfit, wear, type Item, type Lists, type Outfit, type Source } from '../api'
-import { add, empty, fromItems, fromOutfit, layer, move, payload, remove, reset, resize, setOf, swap, type Canvas, type Piece } from '../canvas/model'
+import { add, fit, fromItems, fromOutfit, layer, move, payload, remove, reset, resize, setOf, swap, type Canvas, type Piece } from '../canvas/model'
 import { spot } from '../canvas/view'
 import { report } from '../errors'
 import { lastMoment } from '../moment'
@@ -14,7 +14,7 @@ const undoMost = 20
 const step = 0.01
 const bigStep = 0.05
 
-function editor(l: Lists, clothes: Item[], outfit: Outfit | null, start: Canvas, startSource: Source, signal: AbortSignal): Node {
+function editor(l: Lists, clothes: Item[], outfit: Outfit | null, start: Canvas, dropped: Item[], startSource: Source, signal: AbortSignal): Node {
   let now = start
   let chosen = start.pieces[0]?.slot ?? '' // the slot the arrows and buttons act on
   const past: Canvas[] = []
@@ -240,6 +240,7 @@ function editor(l: Lists, clothes: Item[], outfit: Outfit | null, start: Canvas,
     const set = setOf(now)
     await wear(outfit && set === setOf(start) ? { outfit_id: outfit.id } : { item_ids: now.pieces.map((p: Piece) => p.item.id), source: source() })
     worn = set
+    return set === setOf(now) // swapped meanwhile: those were not worn
   }, 'button plain')
 
   const state = () => JSON.stringify([payload(now), name.value.trim()])
@@ -255,6 +256,8 @@ function editor(l: Lists, clothes: Item[], outfit: Outfit | null, start: Canvas,
       return
     }
     saving = true
+    save.textContent = 'Saving'
+    page.inert = true // a change now would be lost
     try {
       const o = { name: name.value, pieces: payload(now) }
       const done = outfit ? await updateOutfit(outfit.id, o) : await saveOutfit({ ...o, source: source() })
@@ -263,6 +266,9 @@ function editor(l: Lists, clothes: Item[], outfit: Outfit | null, start: Canvas,
       askBeforeLeaving(null)
       go('/outfits', true)
     } catch (e) {
+      page.inert = false
+      save.textContent = 'Save'
+      save.focus()
       if (!(e instanceof ApiError)) throw e
       if (signal.aborted) toast(`Not saved. ${e.message}`)
       else problem.textContent = e.message
@@ -271,9 +277,7 @@ function editor(l: Lists, clothes: Item[], outfit: Outfit | null, start: Canvas,
     }
   }
 
-  draw()
-  void advise()
-  return el(
+  const page = el(
     'form',
     { class: 'editor', novalidate: true, onsubmit: (e: Event) => { e.preventDefault(); void submit() } },
     el('header', { class: 'row between' }, el('h1', {}, outfit ? outfit.name : 'New outfit'), undo),
@@ -290,6 +294,13 @@ function editor(l: Lists, clothes: Item[], outfit: Outfit | null, start: Canvas,
     el('div', { class: 'text named' }, el('label', { for: 'name' }, 'Name'), name),
     el('div', { class: 'save' }, problem, wearing.button, save),
   )
+  draw()
+  void advise()
+  if (dropped.length > 0) {
+    const names = dropped.map((i) => i.name).join(' and ')
+    problem.textContent = `${names} no longer fits here, because its type changed. It stays in the saved outfit until you save this one.`
+  }
+  return page
 }
 
 export const newCanvas: Screen = async (_params, signal) => {
@@ -297,10 +308,11 @@ export const newCanvas: Screen = async (_params, signal) => {
   const q = new URLSearchParams(location.search)
   const wanted = (q.get('items') ?? '').split(',').map(Number)
   const start = fromItems(wanted.flatMap((id) => clothes.find((i) => i.id === id) ?? []))
-  return editor(l, clothes, null, start, q.get('source') === 'suggested' ? 'suggested' : 'picked', signal)
+  return editor(l, clothes, null, start, [], q.get('source') === 'suggested' ? 'suggested' : 'picked', signal)
 }
 
 export const oneCanvas: Screen = async ({ id }, signal) => {
   const [l, clothes, outfit] = await Promise.all([lists(), allItems({}, signal), getOutfit(Number(id), signal)])
-  return editor(l, clothes, outfit, outfit.pieces.length > 0 ? fromOutfit(outfit) : empty, outfit.source, signal)
+  const { canvas, dropped } = fit(fromOutfit(outfit))
+  return editor(l, clothes, outfit, canvas, dropped, outfit.source, signal)
 }

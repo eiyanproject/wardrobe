@@ -111,6 +111,9 @@ func (s *Store) SaveOutfit(ctx context.Context, o domain.Outfit, unnamed string)
 			o.Name, o.Name, stamp(time.Now()), id); err != nil {
 			return err
 		}
+		if !slices.ContainsFunc(o.Pieces, placed) {
+			return nil // nothing said about places: keep how it was arranged
+		}
 		return setPieces(ctx, tx, id, o.Pieces)
 	})
 	if err != nil {
@@ -124,7 +127,7 @@ func (s *Store) SaveOutfit(ctx context.Context, o domain.Outfit, unnamed string)
 // other pieces leaves its history behind with the pieces that were worn.
 func (s *Store) UpdateOutfit(ctx context.Context, id int64, name *string, pieces []domain.Piece) (domain.Outfit, error) {
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE outfit SET name=coalesce(?,name), updated_at=? WHERE id=?`, name, stamp(time.Now()), id)
+		res, err := tx.ExecContext(ctx, `UPDATE outfit SET saved=1, name=coalesce(?,name), updated_at=? WHERE id=?`, name, stamp(time.Now()), id)
 		if err := oneRow(res, err); err != nil || pieces == nil {
 			return err
 		}
@@ -139,12 +142,28 @@ func (s *Store) UpdateOutfit(ctx context.Context, id int64, name *string, pieces
 				return err
 			}
 		}
-		return setPieces(ctx, tx, id, pieces)
+		if err := setPieces(ctx, tx, id, pieces); err != nil {
+			return err
+		}
+		return joinHistory(ctx, tx, id, domain.PieceKey(pieces))
 	})
 	if err != nil {
 		return domain.Outfit{}, err
 	}
 	return s.Outfit(ctx, id)
+}
+
+func placed(p domain.Piece) bool { return p.X != nil || p.Y != nil || p.Scale != nil || p.Layer != nil }
+
+// joinHistory brings the wears of these same pieces, kept on unsaved outfits,
+// to the outfit that has them now. A day that both have counts once.
+func joinHistory(ctx context.Context, tx *sql.Tx, id int64, key string) error {
+	const twins = `SELECT o.id FROM outfit o WHERE o.saved=0 AND o.id<>? AND (SELECT group_concat(item_id ORDER BY item_id) FROM outfit_item WHERE outfit_id=o.id)=?`
+	if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE wear SET outfit_id=? WHERE outfit_id IN (`+twins+`)`, id, id, key); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `DELETE FROM outfit WHERE id IN (`+twins+`)`, id, key)
+	return err
 }
 
 // leaveHistory moves the wears of an outfit to an unsaved copy of it.
@@ -212,4 +231,26 @@ func setPieces(ctx context.Context, tx *sql.Tx, id int64, pieces []domain.Piece)
 		}
 	}
 	return nil
+}
+
+// SavedKeys are the saved outfits, by their domain.PieceKey.
+func (s *Store) SavedKeys(ctx context.Context) (map[string]bool, error) {
+	return s.keys(ctx, `SELECT group_concat(p.item_id ORDER BY p.item_id) FROM outfit_item p JOIN outfit o ON o.id=p.outfit_id WHERE o.saved=1 GROUP BY o.id`)
+}
+
+func (s *Store) keys(ctx context.Context, query string, args ...any) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var key sql.NullString
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		out[key.String] = true
+	}
+	return out, rows.Err()
 }

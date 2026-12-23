@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import type { Item } from '../api'
-import { add, empty, layer, move, payload, remove, reset, resize, swap, type Canvas } from './model'
+import type { Item, Outfit } from '../api'
+import { add, empty, fit, fromOutfit, layer, move, payload, remove, reset, resize, swap, type Canvas } from './model'
 import { places } from './places'
 
 let next = 1
@@ -86,5 +86,23 @@ describe('arranging', () => {
   test('what is sent has no item details', () => {
     const bag = item('bag')
     expect(payload(of(bag))).toEqual([{ item_id: bag.id, x: places.bag?.x, y: places.bag?.y, scale: 1, layer: expect.any(Number) }])
+  })
+})
+
+describe('a saved outfit whose clothes changed type', () => {
+  const place = { x: 0.3, y: 0.4, scale: 1.5, layer: 2 }
+  const [coat, shirt] = [item('outerwear', { name: 'Coat' }), item('outerwear', { name: 'Shirt' })] // the shirt was a top
+  const outfit = { pieces: [{ item_id: shirt.id, slot: 'top', item: shirt, ...place }, { item_id: coat.id, slot: 'outerwear', item: coat, ...place }] } as unknown as Outfit
+
+  test('it is shown with every piece', () => expect(fromOutfit(outfit).pieces).toHaveLength(2))
+  test('on the canvas the changed piece gives way, and is named', () => {
+    const { canvas, dropped } = fit(fromOutfit(outfit))
+    expect(canvas.pieces).toMatchObject([{ item: { name: 'Coat' }, ...place }])
+    expect(dropped.map((i) => i.name)).toEqual(['Shirt'])
+  })
+  test('a changed piece with room gets the usual place of its new kind', () => {
+    const { canvas, dropped } = fit({ pieces: fromOutfit(outfit).pieces.slice(0, 1) })
+    expect(at(canvas, 'outerwear')).toMatchObject({ x: places.outerwear?.x, scale: 1 })
+    expect(dropped).toEqual([])
   })
 })

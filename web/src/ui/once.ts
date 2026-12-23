@@ -5,7 +5,8 @@ import { toast } from './toast'
 
 /**
  * A button for something that is done once: taps while it is busy or after it
- * worked do nothing. It keeps the focus, so it is never really disabled.
+ * worked do nothing. work may answer false: it worked, but not for what is
+ * shown now. It keeps the focus, so it is never really disabled.
  */
 export function onceButton(todo: string, done: string, isDone: boolean, work: () => Promise<unknown>, look = 'button') {
   let busy = false
@@ -20,8 +21,7 @@ export function onceButton(todo: string, done: string, isDone: boolean, work: ()
     if (busy || isDone) return
     busy = true
     try {
-      await work()
-      set(true)
+      set((await work()) !== false)
     } catch (e) {
       if (!(e instanceof ApiError)) report(e)
       toast(e instanceof ApiError ? e.message : 'Something went wrong. Try again.')

@@ -106,18 +106,5 @@ func (s *Store) LastWorn(ctx context.Context, day string) (map[int64]time.Time, 
 
 // WornOn are the outfits worn on a day, by their domain.PieceKey.
 func (s *Store) WornOn(ctx context.Context, day string) (map[string]bool, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT (SELECT group_concat(item_id ORDER BY item_id) FROM outfit_item WHERE outfit_id=w.outfit_id) FROM wear w WHERE w.day=?`, day)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]bool{}
-	for rows.Next() {
-		var key sql.NullString
-		if err := rows.Scan(&key); err != nil {
-			return nil, err
-		}
-		out[key.String] = true
-	}
-	return out, rows.Err()
+	return s.keys(ctx, `SELECT (SELECT group_concat(item_id ORDER BY item_id) FROM outfit_item WHERE outfit_id=w.outfit_id) FROM wear w WHERE w.day=?`, day)
 }

@@ -21,6 +21,9 @@ type Answer struct {
 	Missing  []string `json:"missing"`  // slots without a piece in the wanted style
 	Style    string   `json:"style"`    // of the outfits
 	Fallback bool     `json:"fallback"` // not the style that was asked for
+	// Why says of a missing slot that there are clothes for it in that style,
+	// only not for this "season" or this "occasion".
+	Why map[string]string `json:"why"`
 }
 
 type Candidate struct {
@@ -54,8 +57,8 @@ func Explain(items []domain.Item, lastWorn map[int64]time.Time, q Request) (Answ
 }
 
 func suggest(items []domain.Item, lastWorn map[int64]time.Time, q Request) (Answer, []combination) {
-	all, missing := combine(items, lastWorn, q)
-	a := Answer{Outfits: []Scored{}, Missing: missing, Style: q.Style}
+	all, missing := inStyle(items, lastWorn, q)
+	a := Answer{Outfits: []Scored{}, Missing: missing, Style: q.Style, Why: why(items, missing, q)}
 	// Styles that suit the occasion come before ones that would look odd there.
 	odd := func(style string) int {
 		if _, _, unusual := allowed(Request{Occasion: q.Occasion, Style: style}); unusual {
@@ -70,7 +73,7 @@ func suggest(items []domain.Item, lastWorn map[int64]time.Time, q Request) (Answ
 			break
 		}
 		q.Style = style
-		if all, _ = combine(items, lastWorn, q); len(all) > 0 {
+		if all, _ = inStyle(items, lastWorn, q); len(all) > 0 {
 			a.Style, a.Fallback = style, true
 		}
 	}
@@ -85,6 +88,37 @@ func suggest(items []domain.Item, lastWorn map[int64]time.Time, q Request) (Answ
 		}
 	}
 	return a, all
+}
+
+// inStyle looks for clothes that suit the occasion too. If they do not make an
+// outfit, anything of the wanted style will do, before another style is tried.
+func inStyle(items []domain.Item, lastWorn map[int64]time.Time, q Request) ([]combination, []string) {
+	low, high, _ := allowed(q)
+	if all, missing := combine(items, lastWorn, q, low, high); len(all) > 0 {
+		return all, missing
+	}
+	st, _ := domain.StyleByID(q.Style)
+	return combine(items, lastWorn, q, st.Min, st.Max)
+}
+
+func why(items []domain.Item, missing []string, q Request) map[string]string {
+	out := map[string]string{}
+	st, _ := domain.StyleByID(q.Style)
+	for _, i := range items {
+		if i.RetiredAt != nil || i.Formality < st.Min || i.Formality > st.Max || !slices.Contains(missing, i.Slot) {
+			continue
+		}
+		if !inSeason(i, q) {
+			out[i.Slot] = "season"
+		} else if out[i.Slot] == "" {
+			out[i.Slot] = "occasion"
+		}
+	}
+	return out
+}
+
+func inSeason(i domain.Item, q Request) bool {
+	return len(i.Seasons) == 0 || slices.Contains(i.Seasons, q.Season)
 }
 
 // combination is a possible outfit. An array, so 20,000 of them stay cheap.
@@ -113,14 +147,12 @@ func difference(a, b combination) int {
 	return max(a.n, b.n) - same
 }
 
-// combine builds every outfit the rules allow, the best first, and names the
-// slots that have nothing suitable.
-func combine(items []domain.Item, lastWorn map[int64]time.Time, q Request) ([]combination, []string) {
-	low, high, _ := allowed(q)
+// combine builds every outfit from clothes between two formalities, the best
+// first, and names the slots that have nothing suitable.
+func combine(items []domain.Item, lastWorn map[int64]time.Time, q Request, low, high int) ([]combination, []string) {
 	slots := map[string][]*part{}
 	for _, i := range items {
-		if i.RetiredAt != nil || i.Formality < low || i.Formality > high ||
-			len(i.Seasons) > 0 && !slices.Contains(i.Seasons, q.Season) ||
+		if i.RetiredAt != nil || i.Formality < low || i.Formality > high || !inSeason(i, q) ||
 			len(i.Occasions) > 0 && !slices.Contains(i.Occasions, q.Occasion) {
 			continue
 		}
