@@ -136,7 +136,7 @@ func (s *server) page(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "same-origin")
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
-	name := strings.TrimPrefix(path.Clean("/" + r.URL.Path), "/")
+	name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 	if info, err := fs.Stat(s.Web, name); err != nil || info.IsDir() {
 		if path.Ext(name) != "" {
 			http.NotFound(w, r)
