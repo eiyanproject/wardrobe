@@ -59,9 +59,11 @@ check_e2e() {  # needs the pages built by check_web
   go_run env CGO_ENABLED=0 go build -o web/e2e/.bin/wardrobe ./cmd/wardrobe
   e2e_run() { node_run "$image" env WARDROBE_BIN=./e2e/.bin/wardrobe npx --no-install playwright test --project=chromium "$@"; }
   if [[ $# -gt 0 ]]; then e2e_run "$@"; return; fi
-  # Each file has its own container, server and database, so they can share the wait.
+  # Each file has its own container, server and database, so two can run at a
+  # time. More would fill the memory of an 8 GB computer, and tests time out.
   local spec name pids=() names=() ok=0 i
   for spec in web/e2e/*.spec.ts; do
+    while (( $(jobs -rp | wc -l) >= 2 )); do sleep 1; done
     name=$(basename "$spec" .spec.ts)
     e2e_run "e2e/$name.spec.ts" --output "test-results/$name" >"web/test-results-$name.log" 2>&1 &
     pids+=("$!") names+=("$name")
