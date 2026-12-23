@@ -20,6 +20,7 @@ import (
 	"github.com/eiyanproject/wardrobe/internal/config"
 	"github.com/eiyanproject/wardrobe/internal/httpapi"
 	"github.com/eiyanproject/wardrobe/internal/obs"
+	"github.com/eiyanproject/wardrobe/internal/photo"
 	"github.com/eiyanproject/wardrobe/internal/store"
 	"github.com/eiyanproject/wardrobe/internal/web"
 )
@@ -83,7 +84,7 @@ func serve(cfg config.Config, log *slog.Logger) error {
 	srv := &http.Server{
 		Addr: cfg.Addr,
 		Handler: httpapi.New(httpapi.Deps{
-			Store: st, Cfg: cfg, Metrics: metrics, Errors: rec, Log: log,
+			Store: st, Files: photo.Files{Dir: filepath.Join(cfg.DataDir, "photos"), Free: photo.DiskUsed}, Cfg: cfg, Metrics: metrics, Errors: rec, Log: log,
 			Now: time.Now, Version: version, Web: web.FS(),
 		}),
 		ReadHeaderTimeout: 5 * time.Second,

@@ -1,11 +1,15 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
+	"math"
 	"net/http"
 	"runtime"
 	"strconv"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/eiyanproject/wardrobe/internal/store"
 )
@@ -24,17 +28,48 @@ func (s *server) debugSummary(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "database", err)
 		return
 	}
+	items, err := s.Store.CountItems(r.Context())
+	if err != nil {
+		s.fail(w, r, "database", err)
+		return
+	}
+	bytes, err := s.Files.Bytes()
+	if err != nil {
+		s.fail(w, r, "photo", err)
+		return
+	}
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)
 	s.writeJSON(w, http.StatusOK, map[string]any{
 		"version":     s.Version,
 		"uptime_s":    int(time.Since(s.started).Seconds()),
-		"items":       0,
-		"photo_bytes": 0,
+		"items":       items,
+		"photo_bytes": bytes,
 		"tagger":      "not_set_up",
 		"queue":       map[string]int{},
 		"errors_24h":  recent,
 		"heap_bytes":  mem.HeapInuse,
+	})
+}
+
+// gauges are read when they are scraped, so they cannot drift.
+func (s *server) gauges() {
+	gauge := func(name, help string, read func() (float64, error)) {
+		s.Metrics.Registry.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{Name: name, Help: help}, func() float64 {
+			v, err := read()
+			if err != nil {
+				return math.NaN()
+			}
+			return v
+		}))
+	}
+	gauge("wardrobe_items", "Items that are not retired.", func() (float64, error) {
+		n, err := s.Store.CountItems(context.Background())
+		return float64(n), err
+	})
+	gauge("wardrobe_photo_bytes", "Size of all stored photos.", func() (float64, error) {
+		n, err := s.Files.Bytes()
+		return float64(n), err
 	})
 }
 

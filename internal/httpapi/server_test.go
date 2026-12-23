@@ -15,6 +15,7 @@ import (
 
 	"github.com/eiyanproject/wardrobe/internal/config"
 	"github.com/eiyanproject/wardrobe/internal/obs"
+	"github.com/eiyanproject/wardrobe/internal/photo"
 	"github.com/eiyanproject/wardrobe/internal/store"
 )
 
@@ -36,6 +37,7 @@ func testDeps(t *testing.T) Deps {
 		Store: st, Version: "test", Errors: rec,
 		Cfg:     config.Config{DataDir: dir, Location: time.UTC},
 		Metrics: m,
+		Files:   photo.Files{Dir: filepath.Join(dir, "photos"), Free: func(string) (float64, error) { return 0.1, nil }},
 		Log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Now:     func() time.Time { return time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC) },
 		Web: fstest.MapFS{
@@ -98,7 +100,7 @@ func TestReadyzFailsWhenDataDirNotWritable(t *testing.T) {
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	d.Cfg.DataDir = file
+	d.Files.Dir = file
 	w := do(t, New(d), "GET", "/readyz", "")
 	if w.Code != 503 || !strings.Contains(w.Body.String(), `"photos":"failed"`) {
 		t.Fatalf("%d %s", w.Code, w.Body)

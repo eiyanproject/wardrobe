@@ -9,17 +9,18 @@ import (
 	"net/http"
 	"os"
 	"path"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/eiyanproject/wardrobe/internal/config"
 	"github.com/eiyanproject/wardrobe/internal/obs"
+	"github.com/eiyanproject/wardrobe/internal/photo"
 	"github.com/eiyanproject/wardrobe/internal/store"
 )
 
 type Deps struct {
 	Store   *store.Store
+	Files   photo.Files
 	Cfg     config.Config
 	Metrics *obs.Metrics
 	Errors  *obs.Recorder
@@ -45,6 +46,9 @@ func newServer(d Deps) *server {
 	s.mux.Handle("GET /metrics", d.Metrics.Handler())
 	s.mux.HandleFunc("POST /api/v1/telemetry", s.telemetry)
 	s.debugRoutes()
+	s.itemRoutes()
+	s.photoRoutes()
+	s.gauges()
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, http.StatusNotFound, "not_found", "There is nothing at this address.")
 	})
@@ -94,8 +98,6 @@ func (s *server) healthz(w http.ResponseWriter, _ *http.Request) {
 	}{"ok", s.Version})
 }
 
-func (s *server) photoDir() string { return filepath.Join(s.Cfg.DataDir, "photos") }
-
 func (s *server) readyz(w http.ResponseWriter, r *http.Request) {
 	checks := map[string]string{"database": "ok", "photos": "ok"}
 	status, word := http.StatusOK, "ok"
@@ -106,7 +108,7 @@ func (s *server) readyz(w http.ResponseWriter, r *http.Request) {
 	if err := s.Store.Ping(r.Context()); err != nil {
 		fail("database", err)
 	}
-	if err := writable(s.photoDir()); err != nil {
+	if err := writable(s.Files.Dir); err != nil {
 		fail("photos", err)
 	}
 	s.writeJSON(w, status, map[string]any{"status": word, "checks": checks})

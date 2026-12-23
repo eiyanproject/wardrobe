@@ -120,7 +120,9 @@ func (s *Store) queryItems(ctx context.Context, where string, args ...any) ([]do
 	rows, err := s.db.QueryContext(ctx, `SELECT i.id,i.name,i.type,i.slot,i.formality,i.pattern,i.favourite,i.notes,i.size,i.brand,i.material,i.retired_at,i.created_at,i.updated_at,
 		(SELECT group_concat(colour ORDER BY rank) FROM item_colour WHERE item_id=i.id),
 		(SELECT group_concat(season) FROM item_season WHERE item_id=i.id),
-		(SELECT group_concat(occasion) FROM item_occasion WHERE item_id=i.id)
+		(SELECT group_concat(occasion) FROM item_occasion WHERE item_id=i.id),
+		(SELECT id FROM photo WHERE item_id=i.id AND kind='garment'),
+		(SELECT id FROM photo WHERE item_id=i.id AND kind='cutout')
 		FROM item i WHERE `+where+` ORDER BY i.id DESC`, args...)
 	if err != nil {
 		return nil, err
@@ -132,7 +134,7 @@ func (s *Store) queryItems(ctx context.Context, where string, args ...any) ([]do
 		var retired, colours, seasons, occasions sql.NullString
 		var created, updated string
 		if err := rows.Scan(&i.ID, &i.Name, &i.Type, &i.Slot, &i.Formality, &i.Pattern, &i.Favourite, &i.Notes, &i.Size, &i.Brand, &i.Material,
-			&retired, &created, &updated, &colours, &seasons, &occasions); err != nil {
+			&retired, &created, &updated, &colours, &seasons, &occasions, &i.PhotoID, &i.CutoutID); err != nil {
 			return nil, err
 		}
 		if retired.Valid {
