@@ -9,7 +9,7 @@ const clothes: NewItem[] = [
   { type: 'bag', colours: ['black'], name: 'Black bag' },
 ]
 const canvas = (page: Page) => page.getByRole('group', { name: 'Canvas' })
-const piece = (page: Page, name: string) => canvas(page).getByRole('button', { name: new RegExp(`^${name},`) })
+const piece = (page: Page, name: string) => canvas(page).getByRole('button', { name: `${name},` })
 
 /** The centre of a piece as a share of the canvas. */
 async function centre(page: Page, p: Locator) {
@@ -213,7 +213,7 @@ test('leaving with unsaved changes asks first', async ({ page, request }) => {
   await expect(piece(page, 'White shirt')).toBeVisible()
   await page.goBack()
   await expect(page.getByRole('dialog')).toBeVisible()
-  await expect(page).toHaveURL(new RegExp(`/canvas\\?items=${ids[0]}`))
+  await expect(page).toHaveURL(`/canvas?items=${ids[0]}`)
   await page.getByRole('dialog').getByRole('button', { name: 'Leave' }).click()
   await expect(page).toHaveURL(/\/wardrobe$/)
   await page.goForward()

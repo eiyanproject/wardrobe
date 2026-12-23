@@ -271,4 +271,5 @@ footer a { color: var(--muted); display: inline-block; padding-block: 0.5rem; }
   .choices-strip li { flex: 0 0 5.5rem; }
   .editor .save > .button, .wardrobe .save > .button { width: auto; min-width: 0; flex: 1; }
   .wardrobe .picked { display: none; }
+  .wardrobe .save > .button.plain { flex: none; }
 }
