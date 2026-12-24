@@ -314,3 +314,21 @@ test.describe('on a phone', () => {
     expect(await page.evaluate(() => scrollY)).toBe(0)
   })
 })
+
+test('Back right after Stay asks again', async ({ page, request }) => {
+  const ids = await seed(request, ...clothes)
+  await page.goto('/wardrobe')
+  await page.getByRole('checkbox', { name: 'Pick White shirt' }).check()
+  await page.getByRole('link', { name: 'Open on canvas' }).click()
+  await piece(page, 'White shirt').press('ArrowLeft')
+  await page.getByRole('link', { name: 'Today' }).click()
+  // Back can arrive before the browser says that the question has closed.
+  await page.getByRole('dialog').getByRole('button', { name: 'Stay' }).evaluate(async (b: HTMLElement) => {
+    b.click()
+    for (let i = 0; i < 20; i++) await Promise.resolve()
+    history.replaceState({ ...history.state, at: 0 }, '')
+    dispatchEvent(new PopStateEvent('popstate'))
+  })
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(page).toHaveURL(`/canvas?items=${ids[0]}`)
+})
