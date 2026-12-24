@@ -5,6 +5,7 @@ go 1.27.5
 require (
 	github.com/getsentry/sentry-go v0.50.1
 	github.com/prometheus/client_golang v1.25.0
+	github.com/yalue/onnxruntime_go v1.36.0
 	golang.org/x/image v0.49.0
 	modernc.org/sqlite v1.64.0
 )

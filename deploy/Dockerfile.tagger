@@ -1,0 +1,21 @@
+# The tagger: names clothes and reads labels, without the internet.
+FROM golang:alpine AS build
+RUN apk add --no-cache gcc musl-dev
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd cmd
+COPY internal internal
+RUN CGO_ENABLED=1 go build -trimpath -ldflags "-s -w" -o /tagger ./cmd/tagger
+
+# 3.25, not latest: onnxruntime_go must match this ONNX Runtime (1.30).
+FROM alpine:3.25
+RUN apk add --no-cache onnxruntime tesseract-ocr tesseract-ocr-data-eng tesseract-ocr-data-jpn && adduser -D -H -u 10002 tagger && mkdir /model
+# Marqo/marqo-fashionSigLIP, Apache-2.0
+ADD --checksum=sha256:dae6e934667af50590c3d0ca69c7b14edc71f4df1b4f670e5ba6bc623495b691 --chmod=644 \
+  https://huggingface.co/Marqo/marqo-fashionSigLIP/resolve/c56244cc94f92419e8369fa71efdaf403b124ce8/onnx/vision_model_int8.onnx /model/
+COPY --from=build /tagger /usr/local/bin/tagger
+USER 10002
+EXPOSE 8090
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD ["tagger", "health"]
+ENTRYPOINT ["tagger", "serve"]
