@@ -1,6 +1,7 @@
 package tagger
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -105,7 +106,8 @@ func NewServer(w *Worker, read func([]byte) (string, error), cutOut func([]byte)
 			return
 		}
 		rw.Header().Set("Content-Type", "image/webp")
-		_, _ = rw.Write(picture)
+		rw.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = io.Copy(rw, bytes.NewReader(picture))
 	})
 	return mux
 }

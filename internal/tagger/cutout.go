@@ -37,7 +37,8 @@ var ErrNothing = errors.New("nothing to cut out")
 func CutOut(photo []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	// Always this same program. nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
+	// Always this same program, with nothing from a request in the command.
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 	picture, err := pipe(exec.CommandContext(ctx, os.Args[0], "cutout"), photo)
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
@@ -113,13 +114,6 @@ func findGarment(library, file string, src image.Image) ([]float32, error) {
 	if err := ort.InitializeEnvironment(); err != nil {
 		return nil, err
 	}
-	ins, outs, err := ort.GetInputOutputInfo(file)
-	if err != nil {
-		return nil, err
-	}
-	if len(ins) != 1 || len(outs) == 0 {
-		return nil, fmt.Errorf("%s is not the expected model", file)
-	}
 	o, err := ort.NewSessionOptions()
 	if err != nil {
 		return nil, err
@@ -129,7 +123,8 @@ func findGarment(library, file string, src image.Image) ([]float32, error) {
 	if err := errors.Join(o.SetIntraOpNumThreads(2), o.SetCpuMemArena(false), o.SetMemPattern(false)); err != nil {
 		return nil, err
 	}
-	s, err := ort.NewDynamicAdvancedSession(file, []string{ins[0].Name}, []string{outs[0].Name}, o)
+	// The names are this model file's own; the Dockerfile pins it by checksum.
+	s, err := ort.NewDynamicAdvancedSession(file, []string{"input.1"}, []string{"1959"}, o)
 	if err != nil {
 		return nil, err
 	}

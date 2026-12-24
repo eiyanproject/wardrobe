@@ -56,6 +56,17 @@ func tagging(t *testing.T, up bool) (http.Handler, Deps) {
 	return New(d), d
 }
 
+// jpgs are the photo and thumbnail files: a cut-out may or may not be there yet.
+func jpgs(t *testing.T, d Deps) (out []string) {
+	t.Helper()
+	for _, n := range names(t, d) {
+		if strings.HasSuffix(n, ".jpg") {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 func wait(t *testing.T, h http.Handler, kind string) waitingBody {
 	t.Helper()
 	var body bytes.Buffer
@@ -103,7 +114,7 @@ func TestPhotoIsTaggedBeforeItsItemExists(t *testing.T) {
 		t.Errorf("coming back: %+v", w)
 	}
 	i := create(t, h, fmt.Sprintf(`{"type":"coat","colours":["grey"],"photos":[%d]}`, p.ID))
-	if i.PhotoID == nil || *i.PhotoID != p.ID || len(waiting()) != 0 || len(names(t, d)) != 2 {
+	if i.PhotoID == nil || *i.PhotoID != p.ID || len(waiting()) != 0 || len(jpgs(t, d)) != 2 {
 		t.Errorf("%+v, %v", i, names(t, d))
 	}
 }
@@ -132,7 +143,7 @@ func TestPhotosOfAnItem(t *testing.T) {
 	i := create(t, h, fmt.Sprintf(`{"type":"coat","colours":["grey"],"photos":[%d]}`, one.ID))
 	at := fmt.Sprintf("/api/v1/items/%d", i.ID)
 	got := decode[domain.Item](t, do(t, h, "PATCH", at, fmt.Sprintf(`{"photos":[%d]}`, two.ID)))
-	if got.PhotoID == nil || *got.PhotoID != two.ID || len(names(t, d)) != 2 {
+	if got.PhotoID == nil || *got.PhotoID != two.ID || len(jpgs(t, d)) != 2 {
 		t.Errorf("%+v %v", got, names(t, d))
 	}
 	// The answer to the first Save was lost, so it is sent again.
