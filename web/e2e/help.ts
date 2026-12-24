@@ -14,6 +14,9 @@ export const test = base.extend<{ clean: void }>({
         const { items } = await (await request.get(`/api/v1/items${q}`)).json()
         for (const i of items) await request.delete(`/api/v1/items/${i.id}`)
       }
+      const { photos } = await (await request.get('/api/v1/photos')).json()
+      for (const p of photos) await request.delete(`/api/v1/photos/${p.id}`)
+      await tagger(request, {})
       // Page timings stay here: a whole run would use up the server's limit of reports a minute.
       await page.route('**/api/v1/telemetry', (r) => r.fulfill({ status: 204 }))
       const errors: string[] = []
@@ -27,6 +30,11 @@ export const test = base.extend<{ clean: void }>({
     { auto: true },
   ],
 })
+
+/** What the fake tagger answers from now on; {} is a photo that says nothing. */
+export async function tagger(request: APIRequestContext, answer: { status?: number; delay?: number; body?: unknown }) {
+  expect((await request.put('http://127.0.0.1:8098/', { data: answer })).ok()).toBe(true)
+}
 
 export async function seed(request: APIRequestContext, ...items: NewItem[]): Promise<number[]> {
   const ids: number[] = []

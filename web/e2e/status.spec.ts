@@ -12,7 +12,7 @@ for (const [size, viewport] of Object.entries(sizes)) {
       await page.getByRole('link', { name: 'Status' }).click()
       await expect(page.getByRole('heading', { name: 'Status', level: 1 })).toBeVisible()
       await expect(page.getByRole('term').filter({ hasText: 'Version' })).toBeVisible()
-      await expect(page.getByText('Not set up')).toBeVisible()
+      await expect(page.getByText('Working')).toBeVisible()
       await expect(page.getByText('0 MB')).toBeVisible()
       const errors = page.getByRole('list', { name: 'Recent errors' }).getByRole('listitem')
       await expect(errors.first()).toContainText('a button fell off')
