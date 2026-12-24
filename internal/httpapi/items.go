@@ -38,6 +38,7 @@ type itemInput struct {
 	Seasons   *[]string `json:"seasons"`
 	Occasions *[]string `json:"occasions"`
 	Retired   *bool     `json:"retired"`
+	Photos    []int64   `json:"photos"` // waiting photos that become this item's
 }
 
 func set[T any](to *T, from *T) {
@@ -154,8 +155,7 @@ func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	i := s.apply(in, domain.Item{})
-	if bad := i.Validate(); len(bad) > 0 {
-		s.invalid(w, r, bad)
+	if !s.valid(w, r, i, in) {
 		return
 	}
 	i, err := s.Store.CreateItem(r.Context(), i)
@@ -163,7 +163,42 @@ func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "database", err)
 		return
 	}
-	s.writeJSON(w, http.StatusCreated, i)
+	if i, ok := s.withPhotos(w, r, i, in); ok {
+		s.writeJSON(w, http.StatusCreated, i)
+	}
+}
+
+// valid answers the caller when it is not.
+func (s *server) valid(w http.ResponseWriter, r *http.Request, i domain.Item, in itemInput) bool {
+	bad := i.Validate()
+	say, err := s.photosProblem(r.Context(), in.Photos, i.ID)
+	if err != nil {
+		s.fail(w, r, "database", err)
+		return false
+	}
+	if say != "" {
+		bad["photos"] = say
+	}
+	if len(bad) > 0 {
+		s.invalid(w, r, bad)
+	}
+	return len(bad) == 0
+}
+
+// withPhotos gives the saved item its photos and reads it again.
+func (s *server) withPhotos(w http.ResponseWriter, r *http.Request, i domain.Item, in itemInput) (domain.Item, bool) {
+	if len(in.Photos) == 0 {
+		return i, true
+	}
+	err := s.givePhotos(r.Context(), in.Photos, i.ID)
+	if err == nil {
+		i, err = s.Store.Item(r.Context(), i.ID)
+	}
+	if err != nil {
+		s.storeFailed(w, r, err, "photo")
+		return i, false
+	}
+	return i, true
 }
 
 func (s *server) patchItem(w http.ResponseWriter, r *http.Request) {
@@ -177,15 +212,16 @@ func (s *server) patchItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	i = s.apply(in, i)
-	if bad := i.Validate(); len(bad) > 0 {
-		s.invalid(w, r, bad)
+	if !s.valid(w, r, i, in) {
 		return
 	}
 	if i, err = s.Store.UpdateItem(r.Context(), i); err != nil {
 		s.storeFailed(w, r, err, "item")
 		return
 	}
-	s.writeJSON(w, http.StatusOK, i)
+	if i, ok := s.withPhotos(w, r, i, in); ok {
+		s.writeJSON(w, http.StatusOK, i)
+	}
 }
 
 func (s *server) deleteItem(w http.ResponseWriter, r *http.Request) {

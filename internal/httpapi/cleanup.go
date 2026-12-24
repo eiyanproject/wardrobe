@@ -11,10 +11,29 @@ import (
 	"github.com/eiyanproject/wardrobe/internal/store"
 )
 
-// Cleanup removes photo files that belong to nothing, such as those of an
-// upload that was cut off. Files under an hour old stay: they may belong to an
-// upload that is still going on.
+// Photos whose item was never saved, and finished tag jobs, are kept this long.
+const (
+	keepWaiting = 7 * 24 * time.Hour
+	keepJobs    = 30 * 24 * time.Hour
+)
+
+// Cleanup removes old tag jobs, photos that never got an item, and photo files
+// that belong to nothing, such as those of an upload that was cut off. Files
+// under an hour old stay: they may belong to an upload that is still going on.
 func Cleanup(ctx context.Context, st *store.Store, files photo.Files, now time.Time) (removed int, err error) {
+	if err := st.DeleteTagJobs(ctx, now.Add(-keepJobs)); err != nil {
+		return 0, err
+	}
+	forgotten, err := st.DeletePhotosWaitingSince(ctx, now.Add(-keepWaiting))
+	if err != nil {
+		return 0, err
+	}
+	for _, f := range forgotten {
+		if err := errors.Join(files.Remove(f), files.Remove(thumbName(f))); err != nil {
+			return removed, err
+		}
+		removed += 2
+	}
 	old, err := files.Before(now.Add(-time.Hour))
 	if err != nil {
 		return 0, err

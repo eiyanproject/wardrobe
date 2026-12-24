@@ -67,7 +67,7 @@ func OpenModel(library, file string) (*Model, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer o.Destroy()
+	defer func() { _ = o.Destroy() }()
 	if err := o.SetIntraOpNumThreads(2); err != nil {
 		return nil, err
 	}
@@ -95,12 +95,12 @@ func (m *Model) Look(photo []byte) (domain.Tags, error) {
 	if err != nil {
 		return domain.Tags{}, err
 	}
-	defer in.Destroy()
+	defer func() { _ = in.Destroy() }()
 	outs := []ort.Value{nil}
 	if err := m.session.Run([]ort.Value{in}, outs); err != nil {
 		return domain.Tags{}, err
 	}
-	defer outs[0].Destroy()
+	defer func() { _ = outs[0].Destroy() }()
 	t, ok := outs[0].(*ort.Tensor[float32])
 	if !ok {
 		return domain.Tags{}, fmt.Errorf("the model answered with %T", outs[0])
