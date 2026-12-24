@@ -63,11 +63,15 @@ function edit(l: Lists, start: Item | null, worn: string, waiting: Photo[], sign
   const removePhoto = el('button', { class: 'button plain', type: 'button', onclick: () => { forget(shot); shot = null; clearPhoto(); unsuggest() } }, 'Remove photo')
   const photoProblem = el('p', { class: 'problem', role: 'alert', hidden: true })
 
+  const plain = el('input', { type: 'checkbox', name: 'plain_photo', checked: item?.plain_photo ?? false, onchange: () => drawPicture() })
+  const plainChip = el('label', { class: 'chip wide' }, plain, 'Use plain photo on the canvas')
+
   function drawPicture() {
     photoLabel.textContent = shown || item?.photo_id ? 'Change photo' : 'Add a photo'
     removePhoto.hidden = !shown
+    plainChip.hidden = !item?.cutout_id || shown !== '' // a new photo gets a new cut-out
     if (shown) frame.replaceChildren(el('span', { class: 'picture' }, el('img', { src: shown, alt: 'The photo you chose' })))
-    else if (item?.photo_id) frame.replaceChildren(el('span', { class: 'picture' }, el('img', { src: full(item.photo_id), alt: `Photo of ${item.name}` })))
+    else if (item?.photo_id) frame.replaceChildren(el('span', { class: 'picture' }, el('img', { src: full((!plain.checked && item.cutout_id) || item.photo_id), alt: `Photo of ${item.name}` })))
     else frame.replaceChildren(picture({ colours, pattern: values(pattern)[0] ?? 'plain', photo_id: null }, l))
   }
 
@@ -351,6 +355,7 @@ function edit(l: Lists, start: Item | null, worn: string, waiting: Photo[], sign
       material: material.inputs[0]?.value ?? '',
       notes: notes.value,
       favourite: favourite.checked,
+      ...(plainChip.hidden ? {} : { plain_photo: plain.checked }),
     }
   }
 
@@ -465,7 +470,7 @@ function edit(l: Lists, start: Item | null, worn: string, waiting: Photo[], sign
     'form',
     { class: 'item', novalidate: true, onsubmit: (e: Event) => { e.preventDefault(); void submit() } },
     heading,
-    el('div', { class: 'side' }, frame, el('div', { class: 'stack' }, file, el('div', { class: 'row' }, photoLabel, removePhoto), photoProblem, garmentSays.node), worn && el('p', { class: 'quiet' }, worn)),
+    el('div', { class: 'side' }, frame, el('div', { class: 'stack' }, file, el('div', { class: 'row' }, photoLabel, removePhoto), item?.cutout_id ? plainChip : null, photoProblem, garmentSays.node), worn && el('p', { class: 'quiet' }, worn)),
     el(
       'div',
       { class: 'stack' },

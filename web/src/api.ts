@@ -19,6 +19,7 @@ export type Item = {
   retired_at: string | null
   photo_id: number | null
   cutout_id: number | null
+  plain_photo: boolean
 }
 
 export type Choice = { id: string; label: string }

@@ -25,20 +25,21 @@ func (s *server) itemRoutes() {
 // itemInput is what a caller may set. A field that is left out stays as it is,
 // or gets the type's usual value on a new item.
 type itemInput struct {
-	Name      *string   `json:"name"`
-	Type      *string   `json:"type"`
-	Formality *int      `json:"formality"`
-	Pattern   *string   `json:"pattern"`
-	Favourite *bool     `json:"favourite"`
-	Notes     *string   `json:"notes"`
-	Size      *string   `json:"size"`
-	Brand     *string   `json:"brand"`
-	Material  *string   `json:"material"`
-	Colours   *[]string `json:"colours"`
-	Seasons   *[]string `json:"seasons"`
-	Occasions *[]string `json:"occasions"`
-	Retired   *bool     `json:"retired"`
-	Photos    []int64   `json:"photos"` // waiting photos that become this item's
+	Name       *string   `json:"name"`
+	Type       *string   `json:"type"`
+	Formality  *int      `json:"formality"`
+	Pattern    *string   `json:"pattern"`
+	Favourite  *bool     `json:"favourite"`
+	Notes      *string   `json:"notes"`
+	Size       *string   `json:"size"`
+	Brand      *string   `json:"brand"`
+	Material   *string   `json:"material"`
+	Colours    *[]string `json:"colours"`
+	Seasons    *[]string `json:"seasons"`
+	Occasions  *[]string `json:"occasions"`
+	Retired    *bool     `json:"retired"`
+	PlainPhoto *bool     `json:"plain_photo"`
+	Photos     []int64   `json:"photos"` // waiting photos that become this item's
 }
 
 func set[T any](to *T, from *T) {
@@ -57,6 +58,7 @@ func (s *server) apply(in itemInput, i domain.Item) domain.Item {
 	set(&i.Size, in.Size)
 	set(&i.Brand, in.Brand)
 	set(&i.Material, in.Material)
+	set(&i.PlainPhoto, in.PlainPhoto)
 	set(&i.Colours, in.Colours)
 	set(&i.Seasons, in.Seasons)
 	set(&i.Occasions, in.Occasions)
@@ -191,6 +193,7 @@ func (s *server) withPhotos(w http.ResponseWriter, r *http.Request, i domain.Ite
 		return i, true
 	}
 	err := s.givePhotos(r.Context(), in.Photos, i.ID)
+	s.queueCutouts(r.Context())
 	if err == nil {
 		i, err = s.Store.Item(r.Context(), i.ID)
 	}

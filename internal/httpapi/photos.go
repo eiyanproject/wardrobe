@@ -78,8 +78,9 @@ func (s *server) addPhoto(w http.ResponseWriter, r *http.Request, item int64) {
 		s.storeFailed(w, r, err, "item")
 		return
 	}
-	if replaced != "" {
-		s.removePhotos(r.Context(), replaced)
+	s.removePhotos(r.Context(), replaced...)
+	if item != 0 && kind == "garment" {
+		s.queueCutouts(r.Context())
 	}
 	v := photoView{Photo: p}
 	if item == 0 || kind == "label" { // the garment of a saved item has its tags
@@ -144,8 +145,10 @@ func (s *server) sendPhoto(w http.ResponseWriter, r *http.Request, thumb bool) {
 		s.storeFailed(w, r, err, "photo")
 		return
 	}
-	name := p.File
-	if thumb {
+	name, kind := p.File, "image/jpeg"
+	if strings.HasSuffix(name, ".webp") { // a cut-out; it is small already and has no thumbnail
+		kind = "image/webp"
+	} else if thumb {
 		name = thumbName(name)
 	}
 	f, err := s.Files.Open(name)
@@ -155,7 +158,7 @@ func (s *server) sendPhoto(w http.ResponseWriter, r *http.Request, thumb bool) {
 		return
 	}
 	defer f.Close()
-	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Content-Type", kind)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	// The picture behind an id never changes.
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")

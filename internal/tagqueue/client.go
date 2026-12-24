@@ -49,6 +49,27 @@ func (c Client) Tag(ctx context.Context, kind string, photo []byte) (domain.Tags
 	return t, nil
 }
 
+// Cutout gives the garment without its background as WebP, or nil when that
+// does not work out for this photo.
+func (c Client) Cutout(ctx context.Context, photo []byte) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, tagTime)
+	defer cancel()
+	res, err := c.send(ctx, http.MethodPost, "/cutout", photo)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	switch res.StatusCode {
+	case http.StatusOK:
+		return io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	case http.StatusNoContent:
+		return nil, nil
+	case http.StatusUnprocessableEntity:
+		return nil, ErrUnreadable
+	}
+	return nil, fmt.Errorf("the tagger answered %d", res.StatusCode)
+}
+
 func (c Client) Healthy(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()

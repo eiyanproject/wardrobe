@@ -2,6 +2,7 @@
 //
 //	tagger serve    HTTP on :8090
 //	tagger worker   the model process, started by serve when there is work
+//	tagger cutout   one photo in, the garment without background out, then it ends
 //	tagger health   exit 0 when the running tagger answers (Docker's check)
 package main
 
@@ -19,7 +20,10 @@ import (
 	"github.com/eiyanproject/wardrobe/internal/tagger"
 )
 
-const addr = ":8090"
+const (
+	addr    = ":8090"
+	library = "/usr/lib/libonnxruntime.so.1"
+)
 
 func main() {
 	log := obs.NewLogger(os.Stderr).With("part", "tagger")
@@ -30,9 +34,14 @@ func main() {
 			w := &tagger.Worker{Command: []string{os.Args[0], "worker"}, Idle: 5 * time.Minute, Limit: 30 * time.Second}
 			defer w.Stop()
 			log.Info("started", "addr", addr)
-			err = serve(tagger.NewServer(w, tagger.ReadText, log))
+			err = serve(tagger.NewServer(w, tagger.ReadText, tagger.CutOut, log))
 		case "worker":
 			err = work()
+		case "cutout":
+			if err = tagger.CutOne(library, "/model/u2netp.onnx", os.Stdin, os.Stdout); err != nil {
+				fmt.Fprintln(os.Stderr, err) // for the process that asked
+				os.Exit(tagger.ExitCode(err))
+			}
 		case "health":
 			err = health()
 		}
@@ -44,7 +53,7 @@ func main() {
 }
 
 func work() error {
-	m, err := tagger.OpenModel("/usr/lib/libonnxruntime.so.1", "/model/vision_model_int8.onnx")
+	m, err := tagger.OpenModel(library, "/model/vision_model_int8.onnx")
 	if err != nil {
 		return err
 	}

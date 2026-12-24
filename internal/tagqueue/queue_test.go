@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/eiyanproject/wardrobe/internal/domain"
 	"github.com/eiyanproject/wardrobe/internal/obs"
 	"github.com/eiyanproject/wardrobe/internal/photo"
 	"github.com/eiyanproject/wardrobe/internal/store"
@@ -323,4 +324,130 @@ func TestResultHasNoUnknownTypes(t *testing.T) {
 	if s.Type != "" || s.Pattern != "" || len(s.Types) != 0 {
 		t.Errorf("%+v", s)
 	}
+}
+
+// item makes one of a waiting photo, and asks for its cut-out.
+func (r *rig) item(photo int64) domain.Item {
+	r.Helper()
+	ctx := context.Background()
+	i, err := r.st.CreateItem(ctx, domain.Item{Type: "coat", Colours: []string{"navy"}}.Fill())
+	if err == nil {
+		_, err = r.st.GivePhoto(ctx, photo, i.ID)
+	}
+	if err == nil {
+		err = r.st.QueueCutouts(ctx)
+	}
+	if err != nil {
+		r.Fatal(err)
+	}
+	return i
+}
+
+func (r *rig) quiet() {
+	r.Helper()
+	for range 300 {
+		n, _ := r.st.CountTagJobs(context.Background())
+		if n["queued"]+n["running"] == 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	r.Fatal("still busy")
+}
+
+func TestCutout(t *testing.T) {
+	var asked []string
+	r := newRig(t, func(w http.ResponseWriter, req *http.Request) {
+		asked = append(asked, req.URL.Path)
+		if req.URL.Path == "/cutout" {
+			says("RIFFwebp")(w, req)
+			return
+		}
+		says(shirt)(w, req)
+	})
+	i := r.item(r.photo("garment").PhotoID)
+	stop := r.run()
+	r.quiet()
+	stop()
+	if len(asked) != 2 || asked[0] != "/tag" || asked[1] != "/cutout" {
+		t.Errorf("%v", asked)
+	}
+	i, _ = r.st.Item(context.Background(), i.ID)
+	if i.CutoutID == nil {
+		t.Fatal("no cut-out")
+	}
+	p, _ := r.st.Photo(context.Background(), *i.CutoutID)
+	f, err := r.files.Open(p.File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if b, _ := io.ReadAll(f); string(b) != "RIFFwebp" || p.Bytes != 8 || filepath.Ext(p.File) != ".webp" {
+		t.Errorf("%q %+v", b, p)
+	}
+}
+
+func TestCutoutThatIsNoGood(t *testing.T) {
+	r := newRig(t, func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/cutout" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		says(shirt)(w, req)
+	})
+	i := r.item(r.photo("garment").PhotoID)
+	r.run()
+	r.quiet()
+	if i, _ = r.st.Item(context.Background(), i.ID); i.CutoutID != nil {
+		t.Error("kept it")
+	}
+	if n, _ := r.st.CountTagJobs(context.Background()); n["done"] != 2 {
+		t.Errorf("%v", n)
+	}
+}
+
+func TestPhotoReplacedDuringItsCutout(t *testing.T) {
+	var r *rig
+	var i domain.Item
+	r = newRig(t, func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/cutout" {
+			if _, _, err := r.st.AddPhoto(context.Background(), store.Photo{ItemID: i.ID, Kind: "garment", File: "new.jpg"}); err != nil {
+				t.Error(err)
+			}
+		}
+		says(shirt)(w, req)
+	})
+	i = r.item(r.photo("garment").PhotoID)
+	r.run()
+	r.quiet()
+	r.until(r.photoAndWake(), "done") // one at a time, so the first is over now
+	if got, _ := r.st.Item(context.Background(), i.ID); got.CutoutID != nil {
+		t.Error("the new photo has the cut-out of the old one")
+	}
+	if all, _ := r.files.Before(time.Now().Add(time.Hour)); len(all) != 2 { // the photos this test made
+		t.Errorf("%v", all)
+	}
+	if e, _ := r.st.Errors(context.Background(), 10); len(e) != 0 {
+		t.Errorf("%+v", e)
+	}
+}
+
+func TestPhotosFromBeforeGetCutouts(t *testing.T) {
+	r := newRig(t, says("RIFFwebp"))
+	i := r.item(r.photo("garment").PhotoID)
+	if err := r.st.DeleteTagJobs(context.Background(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	r.run()
+	r.quiet()
+	if i, _ = r.st.Item(context.Background(), i.ID); i.CutoutID == nil {
+		t.Error("no cut-out")
+	}
+}
+
+func (r *rig) photoAndWake() int64 {
+	r.Helper()
+	j := r.photo("garment")
+	r.q.Wake()
+	return j.ID
 }

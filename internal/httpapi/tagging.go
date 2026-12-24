@@ -44,6 +44,19 @@ func (s *server) queueTags(ctx context.Context, photo int64) (*jobView, error) {
 	return &jobView{j, s.taggerStatus(ctx)}, nil
 }
 
+// queueCutouts is for after an item got a photo. If it fails, the next start of
+// the app asks again.
+func (s *server) queueCutouts(ctx context.Context) {
+	if s.Tags == nil {
+		return
+	}
+	if err := s.Store.QueueCutouts(ctx); err != nil {
+		s.Errors.Capture(ctx, "database", err)
+		return
+	}
+	s.Tags.Wake()
+}
+
 // tagPhoto is also "Try again".
 func (s *server) tagPhoto(w http.ResponseWriter, r *http.Request) {
 	j, err := s.queueTags(r.Context(), id(r))
@@ -123,9 +136,7 @@ func (s *server) givePhotos(ctx context.Context, photos []int64, item int64) err
 		if err != nil {
 			return err
 		}
-		if replaced != "" {
-			s.removePhotos(ctx, replaced)
-		}
+		s.removePhotos(ctx, replaced...)
 	}
 	return nil
 }

@@ -37,6 +37,10 @@ func tagging(t *testing.T, up bool) (http.Handler, Deps) {
 	t.Helper()
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
+		if r.URL.Path == "/cutout" {
+			_, _ = io.WriteString(w, "RIFF....WEBPVP8 ")
+			return
+		}
 		_, _ = io.WriteString(w, `{"types":[{"id":"shirt","confidence":0.9}],"pattern":{"id":"plain","confidence":0.9}}`)
 	}))
 	t.Cleanup(s.Close)
@@ -227,5 +231,48 @@ func TestCleanupOfWaitingPhotos(t *testing.T) {
 	removed, err := Cleanup(context.Background(), d.Store, d.Files, time.Now().Add(8*24*time.Hour))
 	if err != nil || removed != 2 || len(names(t, d)) != 0 {
 		t.Errorf("%d %v %v", removed, err, names(t, d))
+	}
+}
+
+func cutoutOf(t *testing.T, h http.Handler, item int64, not *int64) domain.Item {
+	t.Helper()
+	for range 300 {
+		i := decode[domain.Item](t, do(t, h, "GET", fmt.Sprintf("/api/v1/items/%d", item), ""))
+		if i.CutoutID != nil && (not == nil || *i.CutoutID != *not) {
+			return i
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("no cut-out")
+	return domain.Item{}
+}
+
+func TestItemGetsACutout(t *testing.T) {
+	h, d := tagging(t, true)
+	p := wait(t, h, "garment")
+	at := "/api/v1/items/1"
+	i := create(t, h, fmt.Sprintf(`{"type":"coat","colours":["grey"],"photos":[%d]}`, p.ID))
+	i = cutoutOf(t, h, i.ID, nil)
+	w := do(t, h, "GET", fmt.Sprintf("/api/v1/photos/%d", *i.CutoutID), "")
+	if w.Code != 200 || w.Header().Get("Content-Type") != "image/webp" || !strings.HasPrefix(w.Body.String(), "RIFF") {
+		t.Errorf("%d %v", w.Code, w.Header())
+	}
+	for _, plain := range []bool{true, false} {
+		if got := decode[domain.Item](t, do(t, h, "PATCH", at, fmt.Sprintf(`{"plain_photo":%v}`, plain))); got.PlainPhoto != plain || got.CutoutID == nil {
+			t.Errorf("%+v", got)
+		}
+	}
+	// A new photo of a saved item, which is not tagged, gets one as well.
+	upload(t, h, i.ID, "garment", "photo", "x.jpg", jpg(t))
+	cutoutOf(t, h, i.ID, i.CutoutID)
+	if n := names(t, d); len(n) != 3 { // photo, thumbnail, cut-out
+		t.Errorf("%v", n)
+	}
+	if removed, err := Cleanup(context.Background(), d.Store, d.Files, time.Now().Add(48*time.Hour)); err != nil || removed != 0 {
+		t.Errorf("the clean-up took %d, %v", removed, err)
+	}
+	do(t, h, "DELETE", at, "")
+	if n := names(t, d); len(n) != 0 {
+		t.Errorf("left after deleting: %v", n)
 	}
 }

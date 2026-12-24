@@ -13,9 +13,9 @@ import (
 	"github.com/eiyanproject/wardrobe/internal/domain"
 )
 
-func serve(t *testing.T, w *Worker, ocr func([]byte) (string, error)) *httptest.Server {
+func serve(t *testing.T, w *Worker, ocr func([]byte) (string, error), cut func([]byte) ([]byte, error)) *httptest.Server {
 	t.Helper()
-	s := httptest.NewServer(NewServer(w, ocr, slog.New(slog.DiscardHandler)))
+	s := httptest.NewServer(NewServer(w, ocr, cut, slog.New(slog.DiscardHandler)))
 	t.Cleanup(s.Close)
 	return s
 }
@@ -46,7 +46,7 @@ func TestServer(t *testing.T) {
 			return "", errors.New("tesseract failed")
 		}
 		return "SIZE M\n100% COTTON", nil
-	})
+	}, nil)
 	if code, tags := post(t, s.URL+"/tag?kind=garment", "photo"); code != 200 || tags.Types[0].ID != "shirt" {
 		t.Errorf("%d %+v", code, tags)
 	}

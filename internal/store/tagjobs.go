@@ -54,6 +54,17 @@ func (s *Store) QueueTagJob(ctx context.Context, photo int64) (j TagJob, err err
 	return j, err
 }
 
+// QueueCutouts asks for the cut-out of every item's photo that has none and is
+// not waiting for one. One that did not work out is asked for again once its
+// job is cleaned up.
+func (s *Store) QueueCutouts(ctx context.Context) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO tag_job(photo_id,kind,state,created_at)
+		SELECT p.id,'cutout','queued',? FROM photo p WHERE p.kind='garment' AND p.item_id IS NOT NULL
+			AND NOT EXISTS (SELECT 1 FROM photo c WHERE c.item_id=p.item_id AND c.kind='cutout')
+		ON CONFLICT(photo_id,kind) DO NOTHING`, stamp(time.Now()))
+	return err
+}
+
 func (s *Store) TagJob(ctx context.Context, id int64) (TagJob, error) {
 	return scanJob(s.db.QueryRowContext(ctx, jobColumns+`WHERE id=?`, id))
 }
@@ -63,10 +74,11 @@ func (s *Store) TagJobOf(ctx context.Context, photo int64) (TagJob, error) {
 }
 
 // NextTagJob marks the job that has waited longest as running and returns it;
-// one that failed before goes behind the others. ErrNotFound: nothing waits.
+// tags go before cut-outs, so that each
+// model is loaded once, and one that failed before goes behind the others. ErrNotFound: nothing waits.
 func (s *Store) NextTagJob(ctx context.Context) (TagJob, error) {
 	return scanJob(s.db.QueryRowContext(ctx, `UPDATE tag_job SET state='running'
-		WHERE id=(SELECT id FROM tag_job WHERE state='queued' ORDER BY attempts,id LIMIT 1)
+		WHERE id=(SELECT id FROM tag_job WHERE state='queued' ORDER BY kind='cutout',attempts,id LIMIT 1)
 		RETURNING id,photo_id,kind,state,attempts,result,error`))
 }
 

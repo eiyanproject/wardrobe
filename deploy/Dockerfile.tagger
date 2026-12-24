@@ -1,4 +1,4 @@
-# The tagger: names clothes and reads labels, without the internet.
+# The tagger: names clothes, reads labels and cuts out backgrounds, without the internet.
 FROM golang:alpine AS build
 RUN apk add --no-cache gcc musl-dev
 WORKDIR /src
@@ -10,10 +10,13 @@ RUN CGO_ENABLED=1 go build -trimpath -ldflags "-s -w" -o /tagger ./cmd/tagger
 
 # 3.25, not latest: onnxruntime_go must match this ONNX Runtime (1.30).
 FROM alpine:3.25
-RUN apk add --no-cache onnxruntime tesseract-ocr tesseract-ocr-data-eng tesseract-ocr-data-jpn && adduser -D -H -u 10002 tagger && mkdir /model
+RUN apk add --no-cache onnxruntime tesseract-ocr tesseract-ocr-data-eng tesseract-ocr-data-jpn libwebp-tools && adduser -D -H -u 10002 tagger && mkdir /model
 # Marqo/marqo-fashionSigLIP, Apache-2.0
 ADD --checksum=sha256:dae6e934667af50590c3d0ca69c7b14edc71f4df1b4f670e5ba6bc623495b691 --chmod=644 \
   https://huggingface.co/Marqo/marqo-fashionSigLIP/resolve/c56244cc94f92419e8369fa71efdaf403b124ce8/onnx/vision_model_int8.onnx /model/
+# U2-Net small, by Xuebin Qin and others, Apache-2.0: takes backgrounds away
+ADD --checksum=sha256:309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8 --chmod=644 \
+  https://huggingface.co/BritishWerewolf/U-2-Netp/resolve/7112208dbac3a3642496c8d54e2f0f9bb3dc1dc8/onnx/model.onnx /model/u2netp.onnx
 COPY --from=build /tagger /usr/local/bin/tagger
 USER 10002
 EXPOSE 8090

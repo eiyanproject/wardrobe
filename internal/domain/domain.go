@@ -134,25 +134,26 @@ func ColourByID(id string) (Colour, bool) {
 // Item is one piece of clothing. The first colour is the main one; no seasons
 // means all year, no occasions means any.
 type Item struct {
-	ID        int64      `json:"id"`
-	Name      string     `json:"name"`
-	Type      string     `json:"type"`
-	Slot      string     `json:"slot"`
-	Formality int        `json:"formality"`
-	Pattern   string     `json:"pattern"`
-	Favourite bool       `json:"favourite"`
-	Notes     string     `json:"notes"`
-	Size      string     `json:"size"`
-	Brand     string     `json:"brand"`
-	Material  string     `json:"material"`
-	Colours   []string   `json:"colours"`
-	Seasons   []string   `json:"seasons"`
-	Occasions []string   `json:"occasions"`
-	RetiredAt *time.Time `json:"retired_at"`
-	CreatedAt time.Time  `json:"created_at"`
-	UpdatedAt time.Time  `json:"updated_at"`
-	PhotoID   *int64     `json:"photo_id"`
-	CutoutID  *int64     `json:"cutout_id"`
+	ID         int64      `json:"id"`
+	Name       string     `json:"name"`
+	Type       string     `json:"type"`
+	Slot       string     `json:"slot"`
+	Formality  int        `json:"formality"`
+	Pattern    string     `json:"pattern"`
+	Favourite  bool       `json:"favourite"`
+	Notes      string     `json:"notes"`
+	Size       string     `json:"size"`
+	Brand      string     `json:"brand"`
+	Material   string     `json:"material"`
+	Colours    []string   `json:"colours"`
+	Seasons    []string   `json:"seasons"`
+	Occasions  []string   `json:"occasions"`
+	RetiredAt  *time.Time `json:"retired_at"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+	PhotoID    *int64     `json:"photo_id"`
+	CutoutID   *int64     `json:"cutout_id"`
+	PlainPhoto bool       `json:"plain_photo"` // show the photo on the canvas, not the cut-out
 }
 
 // Fill completes what the caller left out from the item's type. Seasons are

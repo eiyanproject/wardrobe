@@ -32,7 +32,7 @@ export const test = base.extend<{ clean: void }>({
 })
 
 /** What the fake tagger answers from now on; {} is a photo that says nothing. */
-export async function tagger(request: APIRequestContext, answer: { status?: number; delay?: number; body?: unknown }) {
+export async function tagger(request: APIRequestContext, answer: { status?: number; delay?: number; body?: unknown; cutout?: boolean }) {
   expect((await request.put('http://127.0.0.1:8098/', { data: answer })).ok()).toBe(true)
 }
 

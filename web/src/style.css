@@ -211,7 +211,7 @@ footer a { color: var(--muted); display: inline-block; padding-block: 0.5rem; }
 .picked { display: flex; gap: 0.375rem; }
 .picked .picture { width: 2.25rem; }
 
-/* An outfit, laid out. Photos are on white, so the overlap shows through. */
+/* An outfit, laid out. Photos are often on white, so the overlap shows through; cut-outs need no such help. */
 .canvas {
   position: relative; aspect-ratio: 4 / 5; overflow: hidden; isolation: isolate;
   background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
@@ -220,7 +220,7 @@ footer a { color: var(--muted); display: inline-block; padding-block: 0.5rem; }
   position: absolute; left: calc(var(--x) * 100%); top: calc(var(--y) * 100%); height: calc(var(--h) * 100%);
   z-index: var(--z); translate: -50% -50%;
 }
-.piece:has(img) { mix-blend-mode: multiply; }
+.piece:has(img:not(.cut)) { mix-blend-mode: multiply; }
 /* The shape has no edge of its own; this one shows white on white. */
 .piece:has(.cloth) { filter: drop-shadow(0 0 1px var(--muted)) drop-shadow(0 0 1px var(--muted)); }
 .piece > * { display: block; height: 100%; width: auto; max-width: none; }

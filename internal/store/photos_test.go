@@ -74,13 +74,13 @@ func TestWaitingPhotos(t *testing.T) {
 	if w, err := s.WaitingPhotos(ctx); err != nil || len(w) != 2 || w[0].ID != b {
 		t.Errorf("%+v %v", w, err)
 	}
-	if gone, err := s.GivePhoto(ctx, a, i.ID); err != nil || gone != "old.jpg" {
+	if gone, err := s.GivePhoto(ctx, a, i.ID); err != nil || len(gone) != 1 || gone[0] != "old.jpg" {
 		t.Errorf("%q %v", gone, err)
 	}
 	if _, err := s.Photo(ctx, old); !errors.Is(err, ErrNotFound) {
 		t.Error("the replaced photo is still there")
 	}
-	if gone, err := s.GivePhoto(ctx, a, i.ID); err != nil || gone != "" {
+	if gone, err := s.GivePhoto(ctx, a, i.ID); err != nil || len(gone) != 0 {
 		t.Errorf("giving it twice: %q %v", gone, err)
 	}
 	if _, err := s.GivePhoto(ctx, a, other.ID); !errors.Is(err, ErrNotFound) {

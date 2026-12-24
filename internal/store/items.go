@@ -20,9 +20,9 @@ func (s *Store) CreateItem(ctx context.Context, i domain.Item) (domain.Item, err
 	i = i.Fill()
 	now := stamp(time.Now())
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `INSERT INTO item(name,type,slot,formality,pattern,favourite,notes,size,brand,material,retired_at,created_at,updated_at)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			i.Name, i.Type, i.Slot, i.Formality, i.Pattern, i.Favourite, i.Notes, i.Size, i.Brand, i.Material, stampOrNil(i.RetiredAt), now, now)
+		res, err := tx.ExecContext(ctx, `INSERT INTO item(name,type,slot,formality,pattern,favourite,notes,size,brand,material,plain_photo,retired_at,created_at,updated_at)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			i.Name, i.Type, i.Slot, i.Formality, i.Pattern, i.Favourite, i.Notes, i.Size, i.Brand, i.Material, i.PlainPhoto, stampOrNil(i.RetiredAt), now, now)
 		if err != nil {
 			return err
 		}
@@ -39,8 +39,8 @@ func (s *Store) CreateItem(ctx context.Context, i domain.Item) (domain.Item, err
 
 func (s *Store) UpdateItem(ctx context.Context, i domain.Item) (domain.Item, error) {
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE item SET name=?,type=?,slot=?,formality=?,pattern=?,favourite=?,notes=?,size=?,brand=?,material=?,retired_at=?,updated_at=? WHERE id=?`,
-			i.Name, i.Type, i.Slot, i.Formality, i.Pattern, i.Favourite, i.Notes, i.Size, i.Brand, i.Material, stampOrNil(i.RetiredAt), stamp(time.Now()), i.ID)
+		res, err := tx.ExecContext(ctx, `UPDATE item SET name=?,type=?,slot=?,formality=?,pattern=?,favourite=?,notes=?,size=?,brand=?,material=?,plain_photo=?,retired_at=?,updated_at=? WHERE id=?`,
+			i.Name, i.Type, i.Slot, i.Formality, i.Pattern, i.Favourite, i.Notes, i.Size, i.Brand, i.Material, i.PlainPhoto, stampOrNil(i.RetiredAt), stamp(time.Now()), i.ID)
 		if err := oneRow(res, err); err != nil {
 			return err
 		}
@@ -125,7 +125,7 @@ func (s *Store) Items(ctx context.Context, f ItemFilter) ([]domain.Item, error) 
 // queryItems reads items with their lists. where is built from the constant
 // pieces above; every value is an argument.
 func (s *Store) queryItems(ctx context.Context, where string, args ...any) ([]domain.Item, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT i.id,i.name,i.type,i.slot,i.formality,i.pattern,i.favourite,i.notes,i.size,i.brand,i.material,i.retired_at,i.created_at,i.updated_at,
+	rows, err := s.db.QueryContext(ctx, `SELECT i.id,i.name,i.type,i.slot,i.formality,i.pattern,i.favourite,i.notes,i.size,i.brand,i.material,i.plain_photo,i.retired_at,i.created_at,i.updated_at,
 		(SELECT group_concat(colour ORDER BY rank) FROM item_colour WHERE item_id=i.id),
 		(SELECT group_concat(season) FROM item_season WHERE item_id=i.id),
 		(SELECT group_concat(occasion) FROM item_occasion WHERE item_id=i.id),
@@ -141,7 +141,7 @@ func (s *Store) queryItems(ctx context.Context, where string, args ...any) ([]do
 		var i domain.Item
 		var retired, colours, seasons, occasions sql.NullString
 		var created, updated string
-		if err := rows.Scan(&i.ID, &i.Name, &i.Type, &i.Slot, &i.Formality, &i.Pattern, &i.Favourite, &i.Notes, &i.Size, &i.Brand, &i.Material,
+		if err := rows.Scan(&i.ID, &i.Name, &i.Type, &i.Slot, &i.Formality, &i.Pattern, &i.Favourite, &i.Notes, &i.Size, &i.Brand, &i.Material, &i.PlainPhoto,
 			&retired, &created, &updated, &colours, &seasons, &occasions, &i.PhotoID, &i.CutoutID); err != nil {
 			return nil, err
 		}

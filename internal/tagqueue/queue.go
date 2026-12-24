@@ -5,12 +5,15 @@ package tagqueue
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"image/jpeg"
 	"io"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -113,7 +116,8 @@ func (q *Queue) Status(ctx context.Context) string {
 
 // Run works until ctx ends. A job it is busy with then is done again later.
 func (q *Queue) Run(ctx context.Context) {
-	if err := q.store.RequeueTagJobs(ctx); err != nil {
+	// Cut-outs also for photos from before there were any.
+	if err := errors.Join(q.store.RequeueTagJobs(ctx), q.store.QueueCutouts(ctx)); err != nil {
 		q.failed(ctx, "database", err)
 	}
 	down := false
@@ -159,7 +163,7 @@ func (q *Queue) next(ctx context.Context) error {
 		return err
 	}
 	start := time.Now()
-	s, err := q.look(ctx, j)
+	result, err := q.do(ctx, j)
 	if ctx.Err() != nil {
 		return nil // stays "running": Run puts it back at the next start
 	}
@@ -169,11 +173,13 @@ func (q *Queue) next(ctx context.Context) error {
 	j.State, j.Error = "done", ""
 	switch {
 	case err == nil:
-		j.Result, err = json.Marshal(s)
+		j.Result, err = json.Marshal(result)
 		if err != nil {
 			return err
 		}
-		q.metrics.Tagged.Observe(time.Since(start).Seconds())
+		if j.Kind == "tag" {
+			q.metrics.Tagged.Observe(time.Since(start).Seconds())
+		}
 	case errors.Is(err, ErrDown):
 		j.State = "queued"
 	default:
@@ -188,26 +194,30 @@ func (q *Queue) next(ctx context.Context) error {
 		q.failed(ctx, "database", e)
 		return e
 	}
-	q.log.Info("tag job", "id", j.ID, "state", j.State, "attempts", j.Attempts, "ms", time.Since(start).Milliseconds())
+	q.log.Info("tag job", "id", j.ID, "kind", j.Kind, "state", j.State, "attempts", j.Attempts, "ms", time.Since(start).Milliseconds())
 	if errors.Is(err, ErrUnreadable) {
 		return nil // the photo's fault, so the next one need not wait
 	}
 	return err
 }
 
-func (q *Queue) look(ctx context.Context, j store.TagJob) (Suggestion, error) {
+// do gives what is worth keeping as the job's result.
+func (q *Queue) do(ctx context.Context, j store.TagJob) (any, error) {
 	p, err := q.store.Photo(ctx, j.PhotoID)
 	if err != nil {
-		return Suggestion{}, err
+		return nil, err
 	}
 	f, err := q.files.Open(p.File)
 	if err != nil {
-		return Suggestion{}, err
+		return nil, err
 	}
 	defer f.Close()
 	b, err := io.ReadAll(f)
 	if err != nil {
-		return Suggestion{}, err
+		return nil, err
+	}
+	if j.Kind == "cutout" {
+		return q.cutOut(ctx, p, b)
 	}
 	tags, err := q.Client.Tag(ctx, p.Kind, b)
 	if err != nil || p.Kind != "garment" {
@@ -215,9 +225,31 @@ func (q *Queue) look(ctx context.Context, j store.TagJob) (Suggestion, error) {
 	}
 	img, err := jpeg.Decode(bytes.NewReader(b))
 	if err != nil {
-		return Suggestion{}, err
+		return nil, err
 	}
 	return suggest(tags, colour.Main(img)), nil
+}
+
+func (q *Queue) cutOut(ctx context.Context, p store.Photo, photo []byte) (any, error) {
+	picture, err := q.Client.Cutout(ctx, photo)
+	if err != nil || len(picture) == 0 {
+		return map[string]bool{"used": false}, err
+	}
+	name := strings.TrimSuffix(p.File, ".jpg") + ".webp"
+	if err := q.files.Save(name, picture); err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(picture)
+	replaced, err := q.store.AddCutout(ctx, p.ID, store.Photo{File: name, Bytes: int64(len(picture)), SHA256: hex.EncodeToString(sum[:])})
+	if err != nil {
+		return nil, errors.Join(err, q.files.Remove(name)) // the photo may have been replaced meanwhile
+	}
+	for _, old := range replaced {
+		if err := q.files.Remove(old); err != nil {
+			q.failed(ctx, "photo", err) // the clean-up finds it
+		}
+	}
+	return map[string]bool{"used": true}, nil
 }
 
 func (q *Queue) failed(ctx context.Context, kind string, err error) {

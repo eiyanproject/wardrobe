@@ -28,8 +28,8 @@ func scanPhoto(row interface{ Scan(...any) error }) (Photo, error) {
 }
 
 // AddPhoto stores the photo in place of the item's earlier one of that kind,
-// and returns the file name of that one, or "". Without an item it waits for one.
-func (s *Store) AddPhoto(ctx context.Context, p Photo) (added Photo, replaced string, err error) {
+// and returns the files that are not needed any more. Without an item it waits for one.
+func (s *Store) AddPhoto(ctx context.Context, p Photo) (added Photo, replaced []string, err error) {
 	err = s.tx(ctx, func(tx *sql.Tx) (err error) {
 		var item any
 		if p.ItemID != 0 {
@@ -47,7 +47,7 @@ func (s *Store) AddPhoto(ctx context.Context, p Photo) (added Photo, replaced st
 		return err
 	})
 	if err != nil {
-		return Photo{}, "", err
+		return Photo{}, nil, err
 	}
 	return p, replaced, nil
 }
@@ -62,6 +62,37 @@ func (s *Store) PhotoFiles(ctx context.Context, item int64) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return fileNames(rows)
+}
+
+func (s *Store) CountItems(ctx context.Context) (n int, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT count(*) FROM item WHERE retired_at IS NULL`).Scan(&n)
+	return n, err
+}
+
+// clearPlace makes room for an item's new photo: it deletes the row of the
+// earlier one of that kind and returns the files. The cut-out goes with its
+// garment photo, and so does the choice against it.
+func clearPlace(ctx context.Context, tx *sql.Tx, item int64, kind string) ([]string, error) {
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM item WHERE id=?`, item).Scan(&n); err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		return nil, ErrNotFound
+	}
+	rows, err := tx.QueryContext(ctx, `DELETE FROM photo WHERE item_id=? AND (kind=? OR (?='garment' AND kind='cutout')) RETURNING file`, item, kind, kind)
+	if err != nil {
+		return nil, err
+	}
+	files, err := fileNames(rows)
+	if err == nil && len(files) > 0 && kind == "garment" {
+		_, err = tx.ExecContext(ctx, `UPDATE item SET plain_photo=0 WHERE id=?`, item)
+	}
+	return files, err
+}
+
+func fileNames(rows *sql.Rows) ([]string, error) {
 	defer rows.Close()
 	out := []string{}
 	for rows.Next() {
@@ -74,35 +105,30 @@ func (s *Store) PhotoFiles(ctx context.Context, item int64) ([]string, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) CountItems(ctx context.Context) (n int, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT count(*) FROM item WHERE retired_at IS NULL`).Scan(&n)
-	return n, err
-}
-
-// clearPlace makes room for an item's new photo: it deletes the row of the
-// earlier one of that kind and returns its file name, or "".
-func clearPlace(ctx context.Context, tx *sql.Tx, item int64, kind string) (string, error) {
-	var n int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM item WHERE id=?`, item).Scan(&n); err != nil {
-		return "", err
-	}
-	if n == 0 {
-		return "", ErrNotFound
-	}
-	old, err := scanPhoto(tx.QueryRowContext(ctx, photoColumns+`WHERE item_id=? AND kind=?`, item, kind))
-	if errors.Is(err, ErrNotFound) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	_, err = tx.ExecContext(ctx, `DELETE FROM photo WHERE id=?`, old.ID)
-	return old.File, err
+// AddCutout stores p as the cut-out of a garment photo. ErrNotFound: that
+// photo is not an item's any more.
+func (s *Store) AddCutout(ctx context.Context, photo int64, p Photo) (replaced []string, err error) {
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		from, err := scanPhoto(tx.QueryRowContext(ctx, photoColumns+`WHERE id=?`, photo))
+		if err != nil {
+			return err
+		}
+		if from.ItemID == 0 || from.Kind != "garment" {
+			return ErrNotFound
+		}
+		if replaced, err = clearPlace(ctx, tx, from.ItemID, "cutout"); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO photo(item_id,kind,file,bytes,sha256,created_at) VALUES(?,'cutout',?,?,?,?)`,
+			from.ItemID, p.File, p.Bytes, p.SHA256, stamp(time.Now()))
+		return err
+	})
+	return replaced, err
 }
 
 // GivePhoto gives a waiting photo to an item. A photo the item already has is
 // fine; one of another item is ErrNotFound.
-func (s *Store) GivePhoto(ctx context.Context, photo, item int64) (replaced string, err error) {
+func (s *Store) GivePhoto(ctx context.Context, photo, item int64) (replaced []string, err error) {
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		p, err := scanPhoto(tx.QueryRowContext(ctx, photoColumns+`WHERE id=?`, photo))
 		if err != nil {
@@ -164,14 +190,5 @@ func (s *Store) deleteWaiting(ctx context.Context, where string, arg any) ([]str
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []string{}
-	for rows.Next() {
-		var f string
-		if err := rows.Scan(&f); err != nil {
-			return nil, err
-		}
-		out = append(out, f)
-	}
-	return out, rows.Err()
+	return fileNames(rows)
 }
