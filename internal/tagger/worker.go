@@ -89,6 +89,8 @@ func (w *Worker) Alone(fn func() error) error {
 func (w *Worker) Stop() { _ = w.Alone(func() error { return nil }) }
 
 func (w *Worker) start() error {
+	// Always this same program: main.go sets the command, nothing from a request.
+	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
 	cmd := exec.Command(w.Command[0], w.Command[1:]...)
 	cmd.Env = append(os.Environ(), w.Env...)
 	cmd.Stderr = os.Stderr

@@ -36,4 +36,4 @@ def average(descriptions):
 
 want = yaml.safe_load(open(sys.argv[1]))
 json.dump({part: {i: average(d) for i, d in want[part].items()} for part in ("types", "patterns")},
-          open(sys.argv[2], "w"), separators=(",", ":"))
+          sys.stdout, separators=(",", ":"))
