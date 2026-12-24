@@ -197,7 +197,7 @@ function edit(l: Lists, start: Item | null, worn: string, waiting: Photo[], sign
     f.guesses.replaceChildren(
       el('span', {}, title),
       ...ids.map((id) => {
-        const b = el('button', { class: 'chip', type: 'button', onclick: () => { b.remove(); tap(id)?.click(); tap(id)?.focus() } }, `${from.find((c) => c.id === id)?.label ?? id}?`)
+        const b = el('button', { class: 'chip', type: 'button', onclick: () => { b.remove(); f.guesses.hidden = !f.guesses.querySelector('button'); tap(id)?.click(); tap(id)?.focus() } }, `${from.find((c) => c.id === id)?.label ?? id}?`)
         return b
       }),
     )

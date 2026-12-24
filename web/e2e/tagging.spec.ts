@@ -49,6 +49,7 @@ for (const [size, viewport] of Object.entries(sizes)) {
       await expect(guess(page, 'Dress shirt')).toBeVisible()
       await guess(page, 'Navy').click()
       await expect(page.getByRole('checkbox', { name: 'Navy' })).toBeChecked()
+      await expect(page.getByText('Looks like')).toBeHidden() // no guesses left
       await page.getByText('More details').click()
       await expect(page.getByRole('radio', { name: 'Checked' })).toBeChecked()
       await expect(page.getByLabel('Name')).toHaveValue('Office shirt')
