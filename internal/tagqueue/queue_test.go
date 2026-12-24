@@ -451,3 +451,36 @@ func (r *rig) photoAndWake() int64 {
 	r.q.Wake()
 	return j.ID
 }
+
+// The app stopped after storing a cut-out, but before noting that it was done.
+func TestCutoutDoneAgainKeepsItsFile(t *testing.T) {
+	r := newRig(t, says("RIFFwebp"))
+	ctx := context.Background()
+	i := r.item(r.photo("garment").PhotoID)
+	stop := r.run()
+	r.quiet()
+	stop()
+	for id := int64(1); id < 5; id++ {
+		if j, err := r.st.TagJob(ctx, id); err == nil && j.Kind == "cutout" {
+			j.State = "running"
+			if err := r.st.EndTagJob(ctx, j); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	r.run()
+	r.quiet()
+	i, _ = r.st.Item(ctx, i.ID)
+	p, err := r.st.Photo(ctx, *i.CutoutID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := r.files.Open(p.File)
+	if err != nil {
+		t.Fatalf("the item points to a picture that is gone: %v", err)
+	}
+	f.Close()
+	if all, _ := r.files.Before(time.Now().Add(time.Hour)); len(all) != 2 {
+		t.Errorf("%v", all)
+	}
+}

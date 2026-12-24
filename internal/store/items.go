@@ -17,12 +17,18 @@ type ItemFilter struct {
 
 // CreateItem fills in what the type implies and stores the item.
 func (s *Store) CreateItem(ctx context.Context, i domain.Item) (domain.Item, error) {
+	return s.CreateItemOnce(ctx, i, "")
+}
+
+// CreateItemOnce also stores the key of the form it came from; see ItemOfForm.
+func (s *Store) CreateItemOnce(ctx context.Context, i domain.Item, key string) (domain.Item, error) {
+	form := sql.NullString{String: key, Valid: key != ""}
 	i = i.Fill()
 	now := stamp(time.Now())
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `INSERT INTO item(name,type,slot,formality,pattern,favourite,notes,size,brand,material,plain_photo,retired_at,created_at,updated_at)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			i.Name, i.Type, i.Slot, i.Formality, i.Pattern, i.Favourite, i.Notes, i.Size, i.Brand, i.Material, i.PlainPhoto, stampOrNil(i.RetiredAt), now, now)
+		res, err := tx.ExecContext(ctx, `INSERT INTO item(name,type,slot,formality,pattern,favourite,notes,size,brand,material,plain_photo,retired_at,created_at,updated_at,form_key)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			i.Name, i.Type, i.Slot, i.Formality, i.Pattern, i.Favourite, i.Notes, i.Size, i.Brand, i.Material, i.PlainPhoto, stampOrNil(i.RetiredAt), now, now, form)
 		if err != nil {
 			return err
 		}
@@ -35,6 +41,18 @@ func (s *Store) CreateItem(ctx context.Context, i domain.Item) (domain.Item, err
 		return domain.Item{}, err
 	}
 	return s.Item(ctx, i.ID)
+}
+
+// ItemOfForm is the item an earlier sending of the same form made.
+func (s *Store) ItemOfForm(ctx context.Context, key string) (domain.Item, error) {
+	items, err := s.queryItems(ctx, `i.form_key=?`, key)
+	if err == nil && len(items) == 0 {
+		err = ErrNotFound
+	}
+	if err != nil {
+		return domain.Item{}, err
+	}
+	return items[0], nil
 }
 
 func (s *Store) UpdateItem(ctx context.Context, i domain.Item) (domain.Item, error) {

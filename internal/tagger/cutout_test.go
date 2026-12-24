@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"image/draw"
 	"io"
 	"net/http"
 	"testing"
@@ -25,9 +26,9 @@ func mask(x0, y0, x1, y1 float64) []float32 {
 
 func TestCutKeepsOnlyTheGarment(t *testing.T) {
 	src := image.NewRGBA(image.Rect(0, 0, 1000, 1500))
-	for i := range src.Pix {
-		src.Pix[i] = 200
-	}
+	red, blue := color.NRGBA{200, 0, 0, 255}, color.NRGBA{0, 0, 200, 255}
+	draw.Draw(src, src.Bounds(), image.NewUniform(red), image.Point{}, draw.Src)
+	draw.Draw(src, image.Rect(500, 0, 1000, 1500), image.NewUniform(blue), image.Point{}, draw.Src)
 	got := cut(src, mask(0.4, 0.2, 0.6, 0.8))
 	if got == nil {
 		t.Fatal("nothing")
@@ -43,8 +44,8 @@ func TestCutKeepsOnlyTheGarment(t *testing.T) {
 	if c := got.NRGBAAt(0, 0); c.A != 0 {
 		t.Errorf("the background is left: %v", c)
 	}
-	if got.NRGBAAt(b.Dx()/2, b.Dy()/2) != (color.NRGBA{200, 200, 200, 255}) {
-		t.Error("other colours than the photo")
+	if l, r := got.NRGBAAt(b.Dx()/4, 400), got.NRGBAAt(b.Dx()*3/4, 400); l != red || r != blue {
+		t.Errorf("not that part of the photo: %v %v", l, r)
 	}
 }
 

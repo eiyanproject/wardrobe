@@ -221,8 +221,8 @@ footer a { color: var(--muted); display: inline-block; padding-block: 0.5rem; }
   z-index: var(--z); translate: -50% -50%;
 }
 .piece:has(img:not(.cut)) { mix-blend-mode: multiply; }
-/* The shape has no edge of its own; this one shows white on white. */
-.piece:has(.cloth) { filter: drop-shadow(0 0 1px var(--muted)) drop-shadow(0 0 1px var(--muted)); }
+/* Shapes and cut-outs have no edge of their own; this one shows white on white. */
+.piece:has(.cloth, .cut) { filter: drop-shadow(0 0 1px var(--muted)) drop-shadow(0 0 1px var(--muted)); }
 .piece > * { display: block; height: 100%; width: auto; max-width: none; }
 .piece > .cloth { aspect-ratio: var(--ratio); clip-path: var(--shape); }
 

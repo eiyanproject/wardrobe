@@ -40,6 +40,7 @@ type itemInput struct {
 	Retired    *bool     `json:"retired"`
 	PlainPhoto *bool     `json:"plain_photo"`
 	Photos     []int64   `json:"photos"` // waiting photos that become this item's
+	Key        string    `json:"key"`    // the same when a form is sent again; new items only
 }
 
 func set[T any](to *T, from *T) {
@@ -156,11 +157,28 @@ func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 	if !s.readJSON(w, r, &in) {
 		return
 	}
-	i := s.apply(in, domain.Item{})
+	if len(in.Key) > 64 {
+		s.writeError(w, r, http.StatusBadRequest, "invalid", "The request could not be read.")
+		return
+	}
+	var i domain.Item
+	err := store.ErrNotFound
+	if in.Key != "" {
+		i, err = s.Store.ItemOfForm(r.Context(), in.Key)
+	}
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		s.fail(w, r, "database", err)
+		return
+	}
+	i = s.apply(in, i)
 	if !s.valid(w, r, i, in) {
 		return
 	}
-	i, err := s.Store.CreateItem(r.Context(), i)
+	if i.ID != 0 { // the answer to the first sending was lost
+		i, err = s.Store.UpdateItem(r.Context(), i)
+	} else {
+		i, err = s.Store.CreateItemOnce(r.Context(), i, in.Key)
+	}
 	if err != nil {
 		s.fail(w, r, "database", err)
 		return

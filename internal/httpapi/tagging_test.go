@@ -276,3 +276,30 @@ func TestItemGetsACutout(t *testing.T) {
 		t.Errorf("left after deleting: %v", n)
 	}
 }
+
+func TestSaveSentAgainMakesOneItem(t *testing.T) {
+	h, _ := tagging(t, true)
+	p := wait(t, h, "garment")
+	send := func(name string) domain.Item {
+		w := do(t, h, "POST", "/api/v1/items", fmt.Sprintf(`{"key":"abc123","name":%q,"type":"coat","colours":["grey"],"photos":[%d]}`, name, p.ID))
+		if w.Code != 201 {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		return decode[domain.Item](t, w)
+	}
+	one := send("Coat")
+	two := send("Grey coat") // changed before trying again
+	if one.ID != two.ID || two.Name != "Grey coat" || two.PhotoID == nil || *two.PhotoID != p.ID {
+		t.Errorf("%+v\n%+v", one, two)
+	}
+	do(t, h, "DELETE", fmt.Sprintf("/api/v1/items/%d", one.ID), "")
+	for range 2 { // without a key every one is new
+		create(t, h, `{"type":"coat","colours":["grey"]}`)
+	}
+	if n := decode[struct{ Items []domain.Item }](t, do(t, h, "GET", "/api/v1/items", "")).Items; len(n) != 2 {
+		t.Errorf("%d items", len(n))
+	}
+	if w := do(t, h, "POST", "/api/v1/items", `{"key":"`+strings.Repeat("x", 65)+`","type":"coat","colours":["grey"]}`); w.Code != 400 {
+		t.Errorf("%d", w.Code)
+	}
+}

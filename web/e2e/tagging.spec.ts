@@ -229,3 +229,108 @@ test('what a photo suggested goes with it', async ({ page, request }) => {
   await expect(page.getByRole('checkbox', { name: 'Winter' })).toBeChecked() // chosen by hand
   await expect(page.getByRole('group', { name: 'What is it?' })).not.toContainText('Suggested', { useInnerText: true })
 })
+
+/** Holds uploads to path until the returned function is called. */
+async function hold(page: Page, path: string) {
+  let go = () => {}
+  const held = new Promise<void>((ok) => (go = ok))
+  await page.route(path, async (r) => {
+    await held
+    await r.continue()
+  })
+  return () => go()
+}
+const waitingPhotos = async (request: import('@playwright/test').APIRequestContext) => (await (await request.get('/api/v1/photos')).json()).photos
+const label = { body: { pattern: { id: '', confidence: 0 }, text: 'SIZE M', size: 'M' } }
+
+test('Save during the upload of a label keeps the label with its item', async ({ page, request }) => {
+  await tagger(request, label)
+  const go = await hold(page, '**/api/v1/photos?kind=label')
+  await page.goto('/items/new')
+  await page.getByText('More details').click()
+  const sent = page.waitForRequest('**/api/v1/photos?kind=label')
+  await choose(page, 'Read the care label')
+  await sent
+  await page.getByText('Shirt', { exact: true }).click()
+  await page.getByText('Navy', { exact: true }).click()
+  const saved = page.waitForResponse((r) => r.url().endsWith('/api/v1/items') && r.request().method() === 'POST')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await saved
+  go()
+  await expect(cards(page)).toHaveCount(1)
+  expect(await waitingPhotos(request)).toEqual([])
+})
+
+test('a label from an earlier visit says so and can be removed', async ({ page, request }) => {
+  await tagger(request, label)
+  await page.goto('/items/new')
+  await page.getByText('More details').click()
+  await choose(page, 'Read the care label')
+  await expect(page.getByLabel('Size')).toHaveValue('M')
+  await page.reload()
+  await expect(page.getByLabel('Size')).toHaveValue('M')
+  await expect(page.getByText('This label is from an earlier visit.')).toBeVisible()
+  await page.getByRole('button', { name: 'Remove label' }).click()
+  await expect(page.getByLabel('Size')).toHaveValue('')
+  await expect(page.getByText('This label is from an earlier visit.')).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Remove label' })).toBeHidden()
+  await expect.poll(async () => (await waitingPhotos(request)).length).toBe(0)
+})
+
+test('Save again after a lost answer makes no second item', async ({ page }) => {
+  let lost = false
+  await page.route('**/api/v1/items', async (r) => {
+    if (r.request().method() !== 'POST' || lost) return r.continue()
+    lost = true
+    await r.fetch()
+    await r.abort()
+  })
+  await page.goto('/items/new')
+  await choose(page)
+  await expect(guess(page, 'Navy')).toBeVisible()
+  await page.getByText('Shirt', { exact: true }).click()
+  await page.getByText('Navy', { exact: true }).click()
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('alert').filter({ hasText: /reach/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(cards(page).locator('img')).toBeVisible()
+  await expect(cards(page)).toHaveCount(1)
+})
+
+test('a photo removed during its upload is gone without a trace', async ({ page, request }) => {
+  const go = await hold(page, '**/api/v1/photos?kind=garment')
+  await page.goto('/items/new')
+  const sent = page.waitForRequest('**/api/v1/photos?kind=garment')
+  await choose(page)
+  await sent
+  await page.getByRole('button', { name: 'Remove photo' }).click()
+  const dropped = page.waitForResponse((r) => r.request().method() === 'DELETE')
+  go()
+  await dropped
+  await expect(page.getByText('Looking at your photo\u2026')).toHaveCount(0)
+  expect(await waitingPhotos(request)).toEqual([])
+})
+
+test('a colour you ticked is no longer a guess', async ({ page, request }) => {
+  await tagger(request, { body: shirt })
+  await page.goto('/items/new')
+  await choose(page)
+  await expect(guess(page, 'Navy')).toBeVisible()
+  await page.getByText('Navy', { exact: true }).click()
+  await expect(guess(page, 'Navy')).toHaveCount(0)
+  await expect(page.getByRole('checkbox', { name: 'Navy' })).toBeChecked()
+})
+
+test('a label that did not upload is sent with Save', async ({ page }) => {
+  await page.route('**/api/v1/photos?kind=label', (r) => r.abort())
+  await page.goto('/items/new')
+  await page.getByText('More details').click()
+  await choose(page, 'Read the care label')
+  await expect(page.getByText('Save tries again.')).toBeVisible()
+  await page.getByText('Shirt', { exact: true }).click()
+  await page.getByText('Navy', { exact: true }).click()
+  const again = page.waitForResponse(/items\/\d+\/photos\?kind=label/)
+  await page.getByRole('button', { name: 'Save' }).click()
+  expect((await again).status()).toBe(201)
+  await expect(cards(page)).toHaveCount(1)
+})

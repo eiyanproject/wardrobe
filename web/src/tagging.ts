@@ -21,6 +21,7 @@ export type Progress = { say: (text: string) => void; retry: (again: (() => void
  * use. signal ends it: the page was left, or another photo chosen.
  */
 export async function follow(job: TagJob | null, p: Progress, use: (t: Tagged) => string, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return // the photo was taken away during its upload
   p.retry(null)
   let now = job
   for (let i = 0; now && i < 60; i++) {

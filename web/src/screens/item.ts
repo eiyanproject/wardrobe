@@ -50,6 +50,7 @@ function edit(l: Lists, start: Item | null, worn: string, waiting: Photo[], sign
   let label: Shot | null = null
   let saving = false
   const byHand = { seasons: item !== null, formality: item !== null, pattern: item !== null }
+  const key = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('')
   let shoes = false // the photo shows shoes, whose kind must be chosen
 
   const colours: string[] = [...(item?.colours ?? [])] // in the order they were tapped
@@ -62,6 +63,7 @@ function edit(l: Lists, start: Item | null, worn: string, waiting: Photo[], sign
   const photoLabel = el('label', { class: 'button plain', for: 'photo' })
   const removePhoto = el('button', { class: 'button plain', type: 'button', onclick: () => { forget(shot); shot = null; clearPhoto(); unsuggest() } }, 'Remove photo')
   const photoProblem = el('p', { class: 'problem', role: 'alert', hidden: true })
+  const oldPhoto = el('p', { class: 'quiet', hidden: true }, 'This photo is from an earlier visit.')
 
   const plain = el('input', { type: 'checkbox', name: 'plain_photo', checked: item?.plain_photo ?? false, onchange: () => drawPicture() })
   const plainChip = el('label', { class: 'chip wide' }, plain, 'Use plain photo on the canvas')
@@ -80,6 +82,7 @@ function edit(l: Lists, start: Item | null, worn: string, waiting: Photo[], sign
     if (shown.startsWith('blob:')) URL.revokeObjectURL(shown)
     shown = ''
     shoes = false
+    oldPhoto.hidden = true
     garmentSays.say('')
     garmentSays.retry(null)
     for (const f of [type, colour]) f.guesses.hidden = true
@@ -155,30 +158,51 @@ function edit(l: Lists, start: Item | null, worn: string, waiting: Photo[], sign
     const f = labelFile.files?.[0]
     if (!f) return
     labelFile.value = ''
+    dropLabel()
+    const s = fresh()
+    setLabel(s)
+    labelSays.say('Reading the label\u2026')
+    const owner = item // Save may make one while this is on its way
+    s.ready = (async () => {
+      try {
+        const blob = await shrink(f)
+        s.blob = blob
+        if (s.over.signal.aborted) return
+        const p = await (owner ? sendPhoto(owner.id, blob, 'label') : sendWaiting(blob, 'label'))
+        if (!owner) s.id = p.id
+        else if (label === s) setLabel(null) // it is the item's already
+        void follow(p.job, labelSays, useLabel, until(s.over))
+      } catch (e) {
+        if (!(e instanceof ApiError)) throw e
+        if (label !== s) return
+        if (e.code !== 'unsupported_photo' && e.code !== 'too_large') {
+          labelSays.say(`${e.message} Save tries again.`)
+          return
+        }
+        s.bad = e
+        setLabel(null)
+        labelSays.say(e.message)
+      }
+    })()
+  }
+
+  function setLabel(s: Shot | null) {
+    label = s
+    removeLabel.hidden = !s
+    if (!s) oldLabel.hidden = true
+  }
+
+  /** Takes the label off the form, with what it filled in. */
+  function dropLabel() {
+    forget(label)
+    setLabel(null)
+    oldLabel.hidden = true
     for (const f of [size, material]) {
       if (!f.mark.hidden && f.inputs[0]) f.inputs[0].value = ''
       f.mark.hidden = true
     }
-    forget(label)
-    const s = fresh()
-    label = s
+    labelSays.say('')
     labelSays.retry(null)
-    labelSays.say('Reading the label\u2026')
-    s.ready = (async () => {
-      try {
-        const blob = await shrink(f)
-        const p = await (item ? sendPhoto(item.id, blob, 'label') : sendWaiting(blob, 'label'))
-        if (item) label = null // it is the item's already
-        else s.id = p.id
-        void follow(p.job, labelSays, useLabel, until(s.over))
-      } catch (e) {
-        if (!(e instanceof ApiError)) throw e
-        s.bad = e
-        if (label !== s) return
-        label = null
-        labelSays.say(e.message)
-      }
-    })()
   }
 
   // --- what the photo says ---
@@ -201,7 +225,7 @@ function edit(l: Lists, start: Item | null, worn: string, waiting: Photo[], sign
     f.guesses.replaceChildren(
       el('span', {}, title),
       ...ids.map((id) => {
-        const b = el('button', { class: 'chip', type: 'button', onclick: () => { b.remove(); f.guesses.hidden = !f.guesses.querySelector('button'); tap(id)?.click(); tap(id)?.focus() } }, `${from.find((c) => c.id === id)?.label ?? id}?`)
+        const b = el('button', { class: 'chip', type: 'button', value: id, onclick: () => { b.remove(); f.guesses.hidden = !f.guesses.querySelector('button'); tap(id)?.click(); tap(id)?.focus() } }, `${from.find((c) => c.id === id)?.label ?? id}?`)
         return b
       }),
     )
@@ -261,6 +285,8 @@ function edit(l: Lists, start: Item | null, worn: string, waiting: Photo[], sign
     clearProblem(type)
   })
   const colour = choices('colours', 'Colour', 'checkbox', l.colours, (i) => {
+    colour.guesses.querySelector(`button[value="${i.value}"]`)?.remove() // answered
+    colour.guesses.hidden ||= !colour.guesses.querySelector('button')
     if (i.checked) colours.push(i.value)
     else colours.splice(colours.indexOf(i.value), 1)
     clearProblem(colour)
@@ -283,6 +309,8 @@ function edit(l: Lists, start: Item | null, worn: string, waiting: Photo[], sign
   }
 
   const labelFile = el('input', { id: 'label', type: 'file', accept: 'image/*', class: 'unseen', onchange: chooseLabel })
+  const removeLabel = el('button', { class: 'button plain', type: 'button', hidden: true, onclick: dropLabel }, 'Remove label')
+  const oldLabel = el('p', { class: 'quiet', hidden: true }, 'This label is from an earlier visit.')
   const text = (name: 'name' | 'size' | 'brand' | 'material', label: string, hint = ''): Field => {
     const problem = el('p', { class: 'problem', id: `${name}-problem`, hidden: true })
     const input = el('input', { id: name, name, type: 'text', maxlength: 80, value: item?.[name] ?? '', placeholder: hint, autocomplete: 'off', oninput: () => { clearProblem(f); f.mark.hidden = true } })
@@ -316,7 +344,8 @@ function edit(l: Lists, start: Item | null, worn: string, waiting: Photo[], sign
   function showProblems(bad: Record<string, string>) {
     if (shoes && bad['type']) bad['type'] = 'Which shoes are these?'
     if (bad['photos']) { // removed from the server since
-      shot = label = null
+      shot = null
+      setLabel(null)
       clearPhoto()
       photoProblem.textContent = bad['photos']
       photoProblem.hidden = false
@@ -389,9 +418,9 @@ function edit(l: Lists, start: Item | null, worn: string, waiting: Photo[], sign
       const added = item === null
       const sent = [shot, label].filter((s) => s !== null && s.id > 0)
       const input = { ...read(), photos: sent.map((s) => s?.id ?? 0) }
-      item = item ? await updateItem(item.id, input) : await addItem(input)
+      item = item ? await updateItem(item.id, input) : await addItem(input, key)
       if (shot && sent.includes(shot)) shot = null
-      if (label && sent.includes(label)) label = null
+      if (label && sent.includes(label)) setLabel(null)
       // Not on the server yet: the item is safe, now the rest.
       while (shot ?? label) {
         const s: Shot = (shot ?? label) as Shot
@@ -399,11 +428,11 @@ function edit(l: Lists, start: Item | null, worn: string, waiting: Photo[], sign
         try {
           await s.ready
           if (s.bad) throw s.bad
-          if (s.over.signal.aborted) continue // another was chosen meanwhile
+          if (s !== shot && s !== label) continue // sent already, or another was chosen meanwhile
           if (s.id > 0) await updateItem(item.id, { photos: [s.id] })
           else if (s.blob) await sendPhoto(item.id, s.blob, kind)
           if (shot === s) shot = null
-          if (label === s) label = null
+          if (label === s) setLabel(null)
         } catch (e) {
           if (!(e instanceof ApiError)) throw e
           if (signal.aborted) {
@@ -444,7 +473,7 @@ function edit(l: Lists, start: Item | null, worn: string, waiting: Photo[], sign
     { open: item !== null },
     el('summary', {}, 'More details'),
     el('div', { class: 'stack' }, pattern.node, seasons.node, formality.node, occasions.node,
-      el('div', { class: 'label' }, labelFile, el('label', { class: 'button plain', for: 'label' }, 'Read the care label'), labelSays.node),
+      el('div', { class: 'label' }, labelFile, el('div', { class: 'row' }, el('label', { class: 'button plain', for: 'label' }, 'Read the care label'), removeLabel), oldLabel, labelSays.node),
       el('div', { class: 'pair' }, size.node, brand.node, material.node),
       el('div', { class: 'text' }, el('label', { for: 'notes' }, 'Notes'), notes)),
   )
@@ -457,12 +486,15 @@ function edit(l: Lists, start: Item | null, worn: string, waiting: Photo[], sign
   if (kept) {
     shot = fresh(kept.id)
     show(full(kept.id))
+    oldPhoto.hidden = false
     void follow(kept.job, garmentSays, useGarment, until(shot.over))
   }
   if (keptLabel) {
-    label = fresh(keptLabel.id)
+    const s = fresh(keptLabel.id)
+    setLabel(s)
+    oldLabel.hidden = false
     more.open = true
-    void follow(keptLabel.job, labelSays, useLabel, until(label.over))
+    void follow(keptLabel.job, labelSays, useLabel, until(s.over))
   }
 
   return el
@@ -470,7 +502,7 @@ function edit(l: Lists, start: Item | null, worn: string, waiting: Photo[], sign
     'form',
     { class: 'item', novalidate: true, onsubmit: (e: Event) => { e.preventDefault(); void submit() } },
     heading,
-    el('div', { class: 'side' }, frame, el('div', { class: 'stack' }, file, el('div', { class: 'row' }, photoLabel, removePhoto), item?.cutout_id ? plainChip : null, photoProblem, garmentSays.node), worn && el('p', { class: 'quiet' }, worn)),
+    el('div', { class: 'side' }, frame, el('div', { class: 'stack' }, file, el('div', { class: 'row' }, photoLabel, removePhoto), item?.cutout_id ? plainChip : null, photoProblem, oldPhoto, garmentSays.node), worn && el('p', { class: 'quiet' }, worn)),
     el(
       'div',
       { class: 'stack' },

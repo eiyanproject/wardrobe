@@ -104,7 +104,8 @@ export const items = async (f: Filter, signal?: AbortSignal) =>
 export type ItemInput = Partial<Omit<Item, 'id' | 'slot' | 'retired_at' | 'photo_id' | 'cutout_id'>> & { retired?: boolean; photos?: number[] }
 
 export const getItem = (id: number, signal?: AbortSignal) => call<Item>('GET', `/items/${id}`, undefined, signal)
-export const addItem = (i: ItemInput) => call<Item>('POST', '/items', i)
+/** key stays the same when a form is sent again, so that makes no second item. */
+export const addItem = (i: ItemInput, key: string) => call<Item>('POST', '/items', { ...i, key })
 export const updateItem = (id: number, i: ItemInput) => call<Item>('PATCH', `/items/${id}`, i)
 export const deleteItem = (id: number) => call<void>('DELETE', `/items/${id}`)
 

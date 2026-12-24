@@ -5,6 +5,7 @@ package tagqueue
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -13,7 +14,6 @@ import (
 	"io"
 	"log/slog"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -235,7 +235,9 @@ func (q *Queue) cutOut(ctx context.Context, p store.Photo, photo []byte) (any, e
 	if err != nil || len(picture) == 0 {
 		return map[string]bool{"used": false}, err
 	}
-	name := strings.TrimSuffix(p.File, ".jpg") + ".webp"
+	var r [12]byte // a new name each time: the one before may still be in use
+	_, _ = rand.Read(r[:])
+	name := hex.EncodeToString(r[:]) + ".webp"
 	if err := q.files.Save(name, picture); err != nil {
 		return nil, err
 	}
