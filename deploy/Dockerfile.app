@@ -20,6 +20,8 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$VERSION -X
 FROM alpine:latest
 RUN apk add --no-cache ca-certificates tzdata && adduser -D -H -u 10001 wardrobe && mkdir /data && chown 10001 /data
 COPY --from=build /wardrobe /usr/local/bin/wardrobe
+# The version and the way to run it belong together; the box copies this out.
+COPY deploy/compose.yaml /usr/share/wardrobe/compose.yaml
 USER 10001
 VOLUME /data
 EXPOSE 8080
