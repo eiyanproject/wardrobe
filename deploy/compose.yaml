@@ -12,9 +12,29 @@ services:
       GOMEMLIMIT: 100MiB
       SENTRY_DSN: ${SENTRY_DSN:-}
       TZ: ${TZ:-Asia/Tokyo}
+      TAGGER_URL: http://tagger:8090
+    networks: [default, tagging]
     volumes: ["${WARDROBE_DATA:-/srv/wardrobe/data}:/data"]
     mem_limit: 128m
     read_only: true
     tmpfs: ["/tmp:size=16m"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+  # Names clothes and reads labels. The app works without it.
+  tagger:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.tagger
+    image: ghcr.io/eiyanproject/wardrobe-tagger:${WARDROBE_TAG:-latest}
+    restart: unless-stopped
+    networks: [tagging]
+    mem_limit: 448m
+    memswap_limit: 448m
+    cpus: 2
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+networks:
+  tagging:
+    internal: true # no way out to the internet, and no way in but the app

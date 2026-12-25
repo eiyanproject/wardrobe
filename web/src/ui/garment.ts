@@ -36,9 +36,14 @@ const cuts: Record<string, [number, string]> = {
   scarf: [0.55, '0% 0%, 100% 0%, 100% 16%, 62% 20%, 70% 100%, 28% 100%, 36% 20%, 0% 16%'],
 }
 
+/** The picture without background, if there is one and it is wanted. */
+export const canvasCut = (i: Pick<Item, 'cutout_id' | 'plain_photo'>) => (i.plain_photo ? null : i.cutout_id)
+
 /** The item without a frame, for the canvas. */
 export function shape(i: Item, l: Lists, large = false): HTMLElement {
-  const id = i.cutout_id ?? i.photo_id
+  const cut = canvasCut(i)
+  if (cut !== null) return el('img', { class: 'cut', src: full(cut), alt: '', draggable: 'false', decoding: 'async' }) // small already
+  const id = i.photo_id
   if (id !== null) return el('img', { src: (large ? full : thumb)(id), alt: '', draggable: 'false', decoding: 'async' })
   const cloth = picture(i, l)
   cloth.classList.remove('picture')

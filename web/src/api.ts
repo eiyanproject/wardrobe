@@ -19,6 +19,7 @@ export type Item = {
   retired_at: string | null
   photo_id: number | null
   cutout_id: number | null
+  plain_photo: boolean
 }
 
 export type Choice = { id: string; label: string }
@@ -100,20 +101,46 @@ export function itemQuery(f: Filter): string {
 export const items = async (f: Filter, signal?: AbortSignal) =>
   (await call<{ items: Item[] }>('GET', `/items${itemQuery(f)}`, undefined, signal)).items
 
-export type ItemInput = Partial<Omit<Item, 'id' | 'slot' | 'retired_at' | 'photo_id' | 'cutout_id'>> & { retired?: boolean }
+export type ItemInput = Partial<Omit<Item, 'id' | 'slot' | 'retired_at' | 'photo_id' | 'cutout_id'>> & { retired?: boolean; photos?: number[] }
 
 export const getItem = (id: number, signal?: AbortSignal) => call<Item>('GET', `/items/${id}`, undefined, signal)
-export const addItem = (i: ItemInput) => call<Item>('POST', '/items', i)
+/** key stays the same when a form is sent again, so that makes no second item. */
+export const addItem = (i: ItemInput, key: string) => call<Item>('POST', '/items', { ...i, key })
 export const updateItem = (id: number, i: ItemInput) => call<Item>('PATCH', `/items/${id}`, i)
 export const deleteItem = (id: number) => call<void>('DELETE', `/items/${id}`)
 
-export function sendPhoto(item: number, photo: Blob, kind: 'garment' | 'label' = 'garment') {
-  const form = new FormData()
-  form.append('photo', photo, 'photo')
-  return call<{ id: number }>('POST', `/items/${item}/photos?kind=${kind}`, form)
+export type Guess = { id: string; confidence: number }
+/** What a photo seems to show. Empty: not clear enough to suggest. */
+export type Tagged = {
+  type: string
+  types: Guess[]
+  confirm_type: boolean
+  pattern: string
+  colours: { id: string; share: number }[]
+  text: string
+  size: string
+  material: string
 }
+export type TagJob = { id: number; photo_id: number; state: 'queued' | 'running' | 'done' | 'failed'; tagger: string; result?: Tagged }
+export type PhotoKind = 'garment' | 'label'
+export type Photo = { id: number; kind: PhotoKind; job: TagJob | null }
 
-export type Summary = { version: string; uptime_s: number; items: number; photo_bytes: number; tagger: string; errors_24h: number }
+const form = (photo: Blob) => {
+  const f = new FormData()
+  f.append('photo', photo, 'photo')
+  return f
+}
+export const sendPhoto = (item: number, photo: Blob, kind: PhotoKind = 'garment') => call<Photo>('POST', `/items/${item}/photos?kind=${kind}`, form(photo))
+
+/** A photo whose item is not saved yet. It waits on the server for a week. */
+export const sendWaiting = (photo: Blob, kind: PhotoKind) => call<Photo>('POST', `/photos?kind=${kind}`, form(photo))
+export const waitingPhotos = async (signal?: AbortSignal) => (await call<{ photos: Photo[] }>('GET', '/photos', undefined, signal)).photos
+export const dropPhoto = (id: number) => call<void>('DELETE', `/photos/${id}`)
+
+export const tagJob = (id: number, signal?: AbortSignal) => call<TagJob>('GET', `/tag-jobs/${id}`, undefined, signal)
+export const tagAgain = (photo: number) => call<TagJob>('POST', `/photos/${photo}/tag`)
+
+export type Summary = { version: string; uptime_s: number; items: number; photo_bytes: number; tagger: string; queue: Record<TagJob['state'], number>; errors_24h: number }
 export type ErrorRow = { id: number; at: string; kind: string; message: string; route: string; request_id: string }
 
 export async function status(signal?: AbortSignal) {

@@ -25,19 +25,22 @@ func (s *server) itemRoutes() {
 // itemInput is what a caller may set. A field that is left out stays as it is,
 // or gets the type's usual value on a new item.
 type itemInput struct {
-	Name      *string   `json:"name"`
-	Type      *string   `json:"type"`
-	Formality *int      `json:"formality"`
-	Pattern   *string   `json:"pattern"`
-	Favourite *bool     `json:"favourite"`
-	Notes     *string   `json:"notes"`
-	Size      *string   `json:"size"`
-	Brand     *string   `json:"brand"`
-	Material  *string   `json:"material"`
-	Colours   *[]string `json:"colours"`
-	Seasons   *[]string `json:"seasons"`
-	Occasions *[]string `json:"occasions"`
-	Retired   *bool     `json:"retired"`
+	Name       *string   `json:"name"`
+	Type       *string   `json:"type"`
+	Formality  *int      `json:"formality"`
+	Pattern    *string   `json:"pattern"`
+	Favourite  *bool     `json:"favourite"`
+	Notes      *string   `json:"notes"`
+	Size       *string   `json:"size"`
+	Brand      *string   `json:"brand"`
+	Material   *string   `json:"material"`
+	Colours    *[]string `json:"colours"`
+	Seasons    *[]string `json:"seasons"`
+	Occasions  *[]string `json:"occasions"`
+	Retired    *bool     `json:"retired"`
+	PlainPhoto *bool     `json:"plain_photo"`
+	Photos     []int64   `json:"photos"` // waiting photos that become this item's
+	Key        string    `json:"key"`    // the same when a form is sent again; new items only
 }
 
 func set[T any](to *T, from *T) {
@@ -56,6 +59,7 @@ func (s *server) apply(in itemInput, i domain.Item) domain.Item {
 	set(&i.Size, in.Size)
 	set(&i.Brand, in.Brand)
 	set(&i.Material, in.Material)
+	set(&i.PlainPhoto, in.PlainPhoto)
 	set(&i.Colours, in.Colours)
 	set(&i.Seasons, in.Seasons)
 	set(&i.Occasions, in.Occasions)
@@ -153,17 +157,69 @@ func (s *server) createItem(w http.ResponseWriter, r *http.Request) {
 	if !s.readJSON(w, r, &in) {
 		return
 	}
-	i := s.apply(in, domain.Item{})
-	if bad := i.Validate(); len(bad) > 0 {
-		s.invalid(w, r, bad)
+	if len(in.Key) > 64 {
+		s.writeError(w, r, http.StatusBadRequest, "invalid", "The request could not be read.")
 		return
 	}
-	i, err := s.Store.CreateItem(r.Context(), i)
+	var i domain.Item
+	err := store.ErrNotFound
+	if in.Key != "" {
+		i, err = s.Store.ItemOfForm(r.Context(), in.Key)
+	}
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		s.fail(w, r, "database", err)
+		return
+	}
+	i = s.apply(in, i)
+	if !s.valid(w, r, i, in) {
+		return
+	}
+	if i.ID != 0 { // the answer to the first sending was lost
+		i, err = s.Store.UpdateItem(r.Context(), i)
+	} else {
+		i, err = s.Store.CreateItemOnce(r.Context(), i, in.Key)
+	}
 	if err != nil {
 		s.fail(w, r, "database", err)
 		return
 	}
-	s.writeJSON(w, http.StatusCreated, i)
+	if i, ok := s.withPhotos(w, r, i, in); ok {
+		s.writeJSON(w, http.StatusCreated, i)
+	}
+}
+
+// valid answers the caller when it is not.
+func (s *server) valid(w http.ResponseWriter, r *http.Request, i domain.Item, in itemInput) bool {
+	bad := i.Validate()
+	say, err := s.photosProblem(r.Context(), in.Photos, i.ID)
+	if err != nil {
+		s.fail(w, r, "database", err)
+		return false
+	}
+	if say != "" {
+		bad["photos"] = say
+	}
+	if len(bad) > 0 {
+		s.invalid(w, r, bad)
+	}
+	return len(bad) == 0
+}
+
+// withPhotos gives the saved item its photos and reads it again.
+func (s *server) withPhotos(w http.ResponseWriter, r *http.Request, i domain.Item, in itemInput) (domain.Item, bool) {
+	if len(in.Photos) == 0 {
+		return i, true
+	}
+	err := s.givePhotos(r.Context(), in.Photos, i.ID)
+	s.queueCutouts(r.Context())
+	if err == nil {
+		i, err = s.Store.Item(r.Context(), i.ID)
+	}
+	if err != nil {
+		s.storeFailed(w, r, err, "photo")
+		return i, false
+	}
+	return i, true
 }
 
 func (s *server) patchItem(w http.ResponseWriter, r *http.Request) {
@@ -177,15 +233,16 @@ func (s *server) patchItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	i = s.apply(in, i)
-	if bad := i.Validate(); len(bad) > 0 {
-		s.invalid(w, r, bad)
+	if !s.valid(w, r, i, in) {
 		return
 	}
 	if i, err = s.Store.UpdateItem(r.Context(), i); err != nil {
 		s.storeFailed(w, r, err, "item")
 		return
 	}
-	s.writeJSON(w, http.StatusOK, i)
+	if i, ok := s.withPhotos(w, r, i, in); ok {
+		s.writeJSON(w, http.StatusOK, i)
+	}
 }
 
 func (s *server) deleteItem(w http.ResponseWriter, r *http.Request) {

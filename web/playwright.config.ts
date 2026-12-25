@@ -12,10 +12,13 @@ export default defineConfig({
   reporter: 'list',
   use: { baseURL: 'http://127.0.0.1:8099', trace: 'retain-on-failure' },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
-  webServer: {
+  webServer: [
+    { command: 'node e2e/fake-tagger.mjs', url: 'http://127.0.0.1:8098/healthz' },
+    {
     command: process.env.WARDROBE_BIN ?? 'go run ../cmd/wardrobe',
     url: 'http://127.0.0.1:8099/readyz',
-    env: { WARDROBE_ADDR: ':8099', WARDROBE_DATA_DIR: data, TZ: 'Asia/Tokyo' },
+    env: { WARDROBE_ADDR: ':8099', WARDROBE_DATA_DIR: data, TAGGER_URL: 'http://127.0.0.1:8098', TZ: 'Asia/Tokyo' },
     timeout: 120_000,
-  },
+    },
+  ],
 })

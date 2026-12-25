@@ -16,25 +16,37 @@ import (
 )
 
 func (s *server) photoRoutes() {
-	s.mux.HandleFunc("POST /api/v1/items/{id}/photos", s.addPhoto)
+	s.mux.HandleFunc("POST /api/v1/items/{id}/photos", s.addItemPhoto)
+	s.mux.HandleFunc("POST /api/v1/photos", func(w http.ResponseWriter, r *http.Request) { s.addPhoto(w, r, 0) })
+	s.mux.HandleFunc("GET /api/v1/photos", s.waitingPhotos)
+	s.mux.HandleFunc("DELETE /api/v1/photos/{id}", s.deletePhoto)
 	s.mux.HandleFunc("GET /api/v1/photos/{id}", func(w http.ResponseWriter, r *http.Request) { s.sendPhoto(w, r, false) })
 	s.mux.HandleFunc("GET /api/v1/photos/{id}/thumb", func(w http.ResponseWriter, r *http.Request) { s.sendPhoto(w, r, true) })
 }
 
 func thumbName(file string) string { return strings.TrimSuffix(file, ".jpg") + "_t.jpg" }
 
-func (s *server) addPhoto(w http.ResponseWriter, r *http.Request) {
-	// Whatever happens, take in the rest of a reasonable upload: a phone that
-	// is still sending would otherwise see a broken connection, not the reason.
-	defer func() { _, _ = io.CopyN(io.Discard, r.Body, 50_000_000) }()
+// drain takes in the rest of a reasonable upload, whatever happened: a phone
+// that is still sending would otherwise see a broken connection, not the reason.
+func drain(r *http.Request) { _, _ = io.CopyN(io.Discard, r.Body, 50_000_000) }
+
+func (s *server) addItemPhoto(w http.ResponseWriter, r *http.Request) {
+	defer drain(r)
+	if _, err := s.Store.Item(r.Context(), id(r)); err != nil {
+		s.storeFailed(w, r, err, "item")
+		return
+	}
+	s.addPhoto(w, r, id(r))
+}
+
+// addPhoto stores a photo for item, or one that waits for its item when that
+// is 0, and has it looked at.
+func (s *server) addPhoto(w http.ResponseWriter, r *http.Request, item int64) {
+	defer drain(r)
 
 	kind := r.URL.Query().Get("kind")
 	if !slices.Contains([]string{"garment", "label"}, kind) {
 		s.writeError(w, r, http.StatusBadRequest, "invalid", "Say whether the photo shows the garment or its label.")
-		return
-	}
-	if _, err := s.Store.Item(r.Context(), id(r)); err != nil {
-		s.storeFailed(w, r, err, "item")
 		return
 	}
 	part, err := photoPart(r)
@@ -60,16 +72,23 @@ func (s *server) addPhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, replaced, err := s.Store.AddPhoto(r.Context(), store.Photo{
-		ItemID: id(r), Kind: kind, File: file, Bytes: int64(len(res.Photo) + len(res.Thumb)), SHA256: res.SHA256})
+		ItemID: item, Kind: kind, File: file, Bytes: int64(len(res.Photo) + len(res.Thumb)), SHA256: res.SHA256})
 	if err != nil {
 		s.removePhotos(r.Context(), file)
 		s.storeFailed(w, r, err, "item")
 		return
 	}
-	if replaced != "" {
-		s.removePhotos(r.Context(), replaced)
+	s.removePhotos(r.Context(), replaced...)
+	if item != 0 && kind == "garment" {
+		s.queueCutouts(r.Context())
 	}
-	s.writeJSON(w, http.StatusCreated, p)
+	v := photoView{Photo: p}
+	if item == 0 || kind == "label" { // the garment of a saved item has its tags
+		if v.Job, err = s.queueTags(r.Context(), p.ID); err != nil {
+			s.Errors.Capture(r.Context(), "database", err) // the photo itself is safe
+		}
+	}
+	s.writeJSON(w, http.StatusCreated, v)
 }
 
 // photoPart finds the form field "photo" without putting the form in memory.
@@ -126,8 +145,10 @@ func (s *server) sendPhoto(w http.ResponseWriter, r *http.Request, thumb bool) {
 		s.storeFailed(w, r, err, "photo")
 		return
 	}
-	name := p.File
-	if thumb {
+	name, kind := p.File, "image/jpeg"
+	if strings.HasSuffix(name, ".webp") { // a cut-out; it is small already and has no thumbnail
+		kind = "image/webp"
+	} else if thumb {
 		name = thumbName(name)
 	}
 	f, err := s.Files.Open(name)
@@ -137,7 +158,7 @@ func (s *server) sendPhoto(w http.ResponseWriter, r *http.Request, thumb bool) {
 		return
 	}
 	defer f.Close()
-	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Content-Type", kind)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	// The picture behind an id never changes.
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")

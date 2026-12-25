@@ -26,6 +26,8 @@ export const statusPage: Screen = async (_params, signal) => {
     ['Clothes', String(summary.items)],
     ['Photos', `${Math.round(summary.photo_bytes / 1e6)} MB`],
     ['Automatic tags', taggers[summary.tagger] ?? summary.tagger],
+    ['Photos to look at', String(summary.queue.queued + summary.queue.running)],
+    ['Photos not read', String(summary.queue.failed)],
     ['Errors in 24 hours', String(summary.errors_24h)],
   ]
   return el(

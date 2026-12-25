@@ -22,6 +22,7 @@ import (
 	"github.com/eiyanproject/wardrobe/internal/obs"
 	"github.com/eiyanproject/wardrobe/internal/photo"
 	"github.com/eiyanproject/wardrobe/internal/store"
+	"github.com/eiyanproject/wardrobe/internal/tagqueue"
 	"github.com/eiyanproject/wardrobe/internal/web"
 )
 
@@ -85,6 +86,9 @@ func serve(cfg config.Config, log *slog.Logger) error {
 		Store: st, Files: photo.Files{Dir: filepath.Join(cfg.DataDir, "photos"), Free: photo.DiskUsed}, Cfg: cfg, Metrics: metrics, Errors: rec, Log: log,
 		Now: time.Now, Version: version, Web: web.FS(),
 	}
+	if cfg.TaggerURL != "" {
+		deps.Tags = tagqueue.New(st, deps.Files, tagqueue.Client{URL: cfg.TaggerURL}, rec, metrics, log)
+	}
 	srv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           httpapi.New(deps),
@@ -96,6 +100,9 @@ func serve(cfg config.Config, log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go deps.CleanDaily(ctx)
+	if deps.Tags != nil {
+		go deps.Tags.Run(ctx)
+	}
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()
 	log.Info("started", "addr", cfg.Addr, "version", version, "glitchtip", cfg.SentryDSN != "")

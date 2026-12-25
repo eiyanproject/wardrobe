@@ -18,6 +18,7 @@ type Metrics struct {
 	PageLoad *prometheus.HistogramVec // page
 	Cleaned  prometheus.Gauge
 	Worn     *prometheus.CounterVec // source
+	Tagged   prometheus.Histogram
 }
 
 func NewMetrics(version, commit string) *Metrics {
@@ -43,6 +44,10 @@ func NewMetrics(version, commit string) *Metrics {
 		Worn: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "wardrobe_outfits_worn_total", Help: "Outfits worn, by whether the app suggested them.",
 		}, []string{"source"}),
+		Tagged: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Name: "wardrobe_tag_duration_seconds", Help: "Time to tag one photo, successful ones only.",
+			Buckets: []float64{.25, .5, 1, 2, 3, 5, 10, 20, 40},
+		}),
 	}
 	for _, source := range domain.Sources {
 		m.Worn.WithLabelValues(source) // 0 instead of nothing until the first
@@ -51,7 +56,7 @@ func NewMetrics(version, commit string) *Metrics {
 		Name: "wardrobe_build_info", Help: "The version that is running.",
 	}, []string{"version", "commit"})
 	info.WithLabelValues(version, commit).Set(1)
-	m.Registry.MustRegister(m.Requests, m.Duration, m.Errors, m.PageLoad, m.Cleaned, m.Worn, info,
+	m.Registry.MustRegister(m.Requests, m.Duration, m.Errors, m.PageLoad, m.Cleaned, m.Worn, m.Tagged, info,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }
