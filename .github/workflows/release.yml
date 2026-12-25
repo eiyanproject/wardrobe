@@ -34,6 +34,9 @@ jobs:
         run: |
           echo "date=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y.%m.%d)" >> "$GITHUB_OUTPUT"
           echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          # An older run that ends late, or is run again, must not take "latest" back.
+          tip=$(git ls-remote origin refs/heads/main | cut -f1)
+          [ "$tip" != "$GITHUB_SHA" ] || echo "latest=ghcr.io/${{ github.repository }}-${{ matrix.image }}:latest" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -53,4 +56,4 @@ jobs:
             org.opencontainers.image.version=${{ steps.version.outputs.date }}
           tags: |
             ghcr.io/${{ github.repository }}-${{ matrix.image }}:${{ steps.version.outputs.short }}
-            ghcr.io/${{ github.repository }}-${{ matrix.image }}:latest
+            ${{ steps.version.outputs.latest }}
