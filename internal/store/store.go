@@ -46,6 +46,8 @@ func (s *Store) Ping(ctx context.Context) error {
 }
 
 // migrate runs the numbered files this database has not seen yet.
+// A new file must leave a database the version before can still use: a rollback
+// on node 1 starts the older app on it.
 func (s *Store) migrate() error {
 	var done int
 	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&done); err != nil {

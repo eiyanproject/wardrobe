@@ -21,3 +21,13 @@ jobs:
       working-directory: web
       lint-command: npm run lint
       playwright: true
+  images:
+    needs: [go, web]
+    concurrency: # one at a time, so "latest" moves forward only
+      group: images
+      cancel-in-progress: false
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/release.yml
+    permissions:
+      contents: read
+      packages: write
